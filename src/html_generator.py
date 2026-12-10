@@ -190,7 +190,22 @@ def generar_dashboard(jobs: dict, apps: dict):
     <div style="color:var(--muted);font-size:0.8rem">Ing. Industrial · UTN FRLP · Berazategui</div>
   </div>
   <div class="update">Última actualización: {datetime.now().strftime('%d/%m/%Y %H:%M')}</div>
+  <button onclick="abrirConfig()" title="Configurar token" style="background:none;border:1px solid var(--border);color:var(--muted);padding:0.4rem 0.8rem;border-radius:8px;cursor:pointer;font-size:1rem;margin-left:1rem;">⚙️</button>
 </header>
+
+<!-- Modal de configuración -->
+<div class="modal-overlay" id="modal-config">
+  <div class="modal" style="max-width:480px">
+    <h2>⚙️ Configuración</h2>
+    <p style="color:var(--muted);font-size:0.85rem;margin:0.8rem 0 1.2rem">El token de GitHub permite enviar CVs desde este panel. Se guarda solo en tu dispositivo.</p>
+    <label style="font-size:0.85rem;color:var(--muted);display:block;margin-bottom:0.4rem">GitHub Token (PAT):</label>
+    <input id="input-token" type="password" placeholder="ghp_..." style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:0.6rem 1rem;border-radius:8px;font-size:0.88rem;font-family:monospace;">
+    <div class="modal-actions" style="margin-top:1.2rem">
+      <button class="btn-cancel" onclick="cerrarConfig()">Cancelar</button>
+      <button class="btn-confirm" onclick="guardarToken()">💾 Guardar</button>
+    </div>
+  </div>
+</div>
 
 <div class="stats">
   <div class="stat"><div class="stat-num">{stats["total"]}</div><div class="stat-label">Ofertas encontradas</div></div>
@@ -359,6 +374,28 @@ function confirmarEnvio() {{
   }} else {{
     mostrarToast('⚠ Configurá tu GitHub token primero.');
   }}
+}}
+
+function abrirConfig() {{
+  const t = localStorage.getItem('gh_token') || '';
+  document.getElementById('input-token').value = t;
+  document.getElementById('modal-config').classList.add('open');
+}}
+
+function cerrarConfig() {{
+  document.getElementById('modal-config').classList.remove('open');
+}}
+
+function guardarToken() {{
+  const t = document.getElementById('input-token').value.trim();
+  if (t) {{
+    localStorage.setItem('gh_token', t);
+    mostrarToast('✅ Token guardado');
+  }} else {{
+    localStorage.removeItem('gh_token');
+    mostrarToast('🗑 Token eliminado');
+  }}
+  cerrarConfig();
 }}
 
 function mostrarToast(msg) {{
