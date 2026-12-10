@@ -126,7 +126,12 @@
 </div>
 
 <div class="setup-banner" id="setup-banner">
-  <strong>⚙ Setup pendiente:</strong> El sistema está listo. Seguí las instrucciones del README para conectar GitHub Actions y que las búsquedas corran automáticamente a las 8am. <a href="https://github.com" target="_blank" style="color:#f59e0b">→ Ir a GitHub</a>
+  <strong>⚙ Setup pendiente:</strong> El sistema está listo. Ingresá tu <strong>GitHub PAT</strong> para activar el envío de CVs:
+  <span style="display:inline-flex;gap:0.5rem;margin-left:0.8rem;align-items:center">
+    <input id="input-token" type="password" placeholder="ghp_..." style="background:#0f172a;border:1px solid #334155;color:#e2e8f0;padding:0.3rem 0.6rem;border-radius:6px;font-size:0.85rem;width:220px">
+    <button onclick="guardarToken()" style="background:#3b82f6;color:#fff;border:none;padding:0.3rem 0.8rem;border-radius:6px;cursor:pointer;font-size:0.85rem">Guardar</button>
+  </span>
+  <a href="https://github.com/lucasgabrielsosa167-oss/job-tracker/actions" target="_blank" style="color:#f59e0b;margin-left:0.8rem;font-size:0.85rem">→ Ver workflows</a>
 </div>
 
 <div class="filters">
@@ -200,10 +205,16 @@
 <div class="toast" id="toast"></div>
 
 <script>
-// ---- Configuración (se completa en el setup) ----
+// ---- Configuración ----
+const GH_OWNER = 'lucasgabrielsosa167-oss';
+const GH_REPO  = 'job-tracker';
+// Pre-inicializar localStorage con owner/repo
+if (!localStorage.getItem('gh_owner')) localStorage.setItem('gh_owner', GH_OWNER);
+if (!localStorage.getItem('gh_repo'))  localStorage.setItem('gh_repo',  GH_REPO);
+
 const CONFIG = {
-  github_owner: localStorage.getItem('gh_owner') || '',
-  github_repo:  localStorage.getItem('gh_repo')  || 'job-tracker',
+  github_owner: GH_OWNER,
+  github_repo:  GH_REPO,
   gh_token:     localStorage.getItem('gh_token') || '',
 };
 
@@ -211,19 +222,24 @@ const CONFIG = {
 let JOBS = {};
 let currentJobId = null;
 
-// ---- Cargar datos desde jobs.json en el mismo repo ----
+// ---- Cargar datos desde GitHub raw (funciona en GitHub Pages y localmente) ----
 async function cargarJobs() {
-  try {
-    const r = await fetch('data/jobs.json?' + Date.now());
-    if (r.ok) {
-      JOBS = await r.json();
-      renderTable();
-      actualizarStats();
-      document.getElementById('last-update').textContent =
-        'Última actualización: ' + new Date().toLocaleString('es-AR');
-    }
-  } catch(e) {
-    // Si no hay archivo aún, tabla vacía
+  const urls = [
+    `https://raw.githubusercontent.com/${GH_OWNER}/${GH_REPO}/main/data/jobs.json`,
+    'data/jobs.json'
+  ];
+  for (const url of urls) {
+    try {
+      const r = await fetch(url + '?' + Date.now());
+      if (r.ok) {
+        JOBS = await r.json();
+        renderTable();
+        actualizarStats();
+        document.getElementById('last-update').textContent =
+          'Última actualización: ' + new Date().toLocaleString('es-AR');
+        return;
+      }
+    } catch(e) {}
   }
 }
 
@@ -410,6 +426,16 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') cerrarModal(
 document.getElementById('modal').addEventListener('click', e => {
   if (e.target === document.getElementById('modal')) cerrarModal();
 });
+
+function guardarToken() {
+  const t = document.getElementById('input-token').value.trim();
+  if (t) {
+    localStorage.setItem('gh_token', t);
+    CONFIG.gh_token = t;
+    document.getElementById('setup-banner').style.display = 'none';
+    mostrarToast('✅ Token guardado — ¡el envío de CVs está activo!');
+  }
+}
 
 // Ocultar banner de setup si ya está configurado
 if (localStorage.getItem('gh_token')) {
