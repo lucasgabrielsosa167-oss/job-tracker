@@ -1,0 +1,99 @@
+name: Enviar CV a empresa
+
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: 'ID de la oferta'
+        required: true
+      email_body:
+        description: 'Cuerpo del email'
+        required: true
+      cv_folder:
+        description: 'Carpeta del CV a adjuntar'
+        required: true
+      job_titulo:
+        description: 'Título del puesto'
+        required: false
+      job_empresa:
+        description: 'Nombre de la empresa'
+        required: false
+      email_destino:
+        description: 'Email de destino (si está disponible)'
+        required: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Restaurar token de Gmail
+        run: |
+          mkdir -p data
+          echo "${{ secrets.GMAIL_TOKEN_B64 }}" | base64 -d > data/token.pickle
+
+      - name: Enviar CV
+        env:
+          JOB_ID: ${{ inputs.job_id }}
+          EMAIL_BODY: ${{ inputs.email_body }}
+          CV_FOLDER: ${{ inputs.cv_folder }}
+          JOB_TITULO: ${{ inputs.job_titulo }}
+          JOB_EMPRESA: ${{ inputs.job_empresa }}
+          EMAIL_DESTINO: ${{ inputs.email_destino }}
+        run: python send_one.py
+
+      - name: Actualizar estado en jobs.json
+        run: |
+          python - <<'EOF'
+          import json
+          from pathlib import Path
+          import os
+
+          jobs_file = Path("data/jobs.json")
+          if jobs_file.exists():
+              jobs = json.loads(jobs_file.read_text(encoding="utf-8"))
+              job_id = os.environ.get("JOB_ID", "")
+              if job_id in jobs:
+                  jobs[job_id]["estado"] = "enviado"
+                  from datetime import datetime
+                  jobs[job_id]["fecha_enviado"] = datetime.now().isoformat()
+                  jobs_file.write_text(json.dumps(jobs, ensure_ascii=False, indent=2))
+                  print(f"Estado actualizado para {job_id}")
+          EOF
+
+      - name: Re-generar dashboard
+        run: |
+          python - <<'EOF'
+          import json, sys
+          sys.path.insert(0, ".")
+          from pathlib import Path
+          from src.html_generator import generar_dashboard
+          jobs = json.loads(Path("data/jobs.json").read_text(encoding="utf-8")) if Path("data/jobs.json").exists() else {}
+          apps = json.loads(Path("data/applications.json").read_text(encoding="utf-8")) if Path("data/applications.json").exists() else {}
+          generar_dashboard(jobs, apps)
+          EOF
+
+      - name: Commit y push
+        run: |
+          git config user.name "job-tracker-bot"
+          git config user.email "bot@job-tracker"
+          git add data/ docs/
+          git diff --staged --quiet || git commit -m "✅ CV enviado: ${{ inputs.job_empresa }} — ${{ inputs.job_titulo }}"
+          git push
+
+      - name: Deploy dashboard actualizado
+        uses: peaceiris/actions-gh-pages@v3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./docs
+          publish_branch: gh-pages

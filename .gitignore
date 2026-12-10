@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+*.pickle
+*.pkl
+.DS_Store
+Thumbs.db
+credentials.json
+data/token.pickle
