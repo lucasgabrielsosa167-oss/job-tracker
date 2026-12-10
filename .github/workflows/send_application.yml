@@ -37,11 +37,6 @@ jobs:
       - name: Instalar dependencias
         run: pip install -r requirements.txt
 
-      - name: Restaurar token de Gmail
-        run: |
-          mkdir -p data
-          echo "${{ secrets.GMAIL_TOKEN_B64 }}" | base64 -d > data/token.pickle
-
       - name: Enviar CV
         env:
           JOB_ID: ${{ inputs.job_id }}
@@ -50,6 +45,7 @@ jobs:
           JOB_TITULO: ${{ inputs.job_titulo }}
           JOB_EMPRESA: ${{ inputs.job_empresa }}
           EMAIL_DESTINO: ${{ inputs.email_destino }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: python send_one.py
 
       - name: Actualizar estado en jobs.json

@@ -29,11 +29,6 @@ jobs:
       - name: Ejecutar búsqueda de ofertas
         run: python main.py
 
-      - name: Guardar token de Gmail
-        run: |
-          echo "${{ secrets.GMAIL_TOKEN_B64 }}" | base64 -d > data/token.pickle
-        if: ${{ secrets.GMAIL_TOKEN_B64 != '' }}
-
       - name: Commit datos y dashboard
         run: |
           git config user.name "job-tracker-bot"
