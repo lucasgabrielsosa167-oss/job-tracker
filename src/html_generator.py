@@ -44,8 +44,6 @@ def generar_dashboard(jobs: dict, apps: dict):
         estado = job.get("estado", "nuevo")
         badge_html, badge_cls = ESTADO_BADGE.get(estado, (estado, ""))
         score = analisis.get("score", 0)
-        cv = analisis.get("cv", "")
-        intro = _safe(analisis.get("intro_email", ""))
         keywords = ", ".join(analisis.get("keywords_match", []))
         plataforma = job.get("plataforma", "")
         empresa = _safe(job.get("empresa", "N/D"))
@@ -56,27 +54,26 @@ def generar_dashboard(jobs: dict, apps: dict):
         job_id = job.get("id", "")
 
         score_color = "#22c55e" if score >= 60 else "#f59e0b" if score >= 40 else "#94a3b8"
+        can_send = estado not in ["enviado", "entrevista", "rechazado"]
+        send_btn = f'<button class="btn-send" onclick="abrirModal(\'{job_id}\')" {"" if estado in ["nuevo","revisado"] else "disabled"}>📤 Enviar CV</button>' if can_send else ""
 
-        rows += f"""
-        <tr class="row-{badge_cls}" data-id="{job_id}">
-          <td>
-            <a href="{url}" target="_blank" class="job-link">{titulo}</a>
-            <div class="keywords">{keywords}</div>
-          </td>
-          <td><strong>{empresa}</strong></td>
-          <td class="lugar">{lugar}</td>
-          <td><span class="plat plat-{plataforma.lower()}">{plataforma}</span></td>
-          <td><div class="score-bar"><div class="score-fill" style="width:{score}%;background:{score_color}"></div><span>{score}%</span></div></td>
-          <td>{badge_html}</td>
-          <td class="fecha">{fecha}</td>
-          <td>
-            <div class="actions">
-              <button class="btn-review" onclick="revisar('{job_id}','{_safe(titulo)}','{empresa}',`{intro}`,'{cv}')">👁 Revisar</button>
-              {f'<button class="btn-send" onclick="enviarCV(\\'{job_id}\\',\\'{_safe(titulo)}\\',\\'{empresa}\\')" {"" if estado in ["nuevo","revisado"] else "disabled"}>📤 Enviar CV</button>' if estado not in ["enviado","entrevista","rechazado"] else ""}
-            </div>
-          </td>
-        </tr>"""
+        rows += (
+            f'<tr class="row-{badge_cls}" data-id="{job_id}">'
+            f'<td><a href="{url}" target="_blank" class="job-link">{titulo}</a>'
+            f'<div class="keywords">{keywords}</div></td>'
+            f'<td><strong>{empresa}</strong></td>'
+            f'<td class="lugar">{lugar}</td>'
+            f'<td><span class="plat plat-{plataforma.lower()}">{plataforma}</span></td>'
+            f'<td><div class="score-bar"><div class="score-fill" style="width:{score}%;background:{score_color}"></div><span>{score}%</span></div></td>'
+            f'<td>{badge_html}</td>'
+            f'<td class="fecha">{fecha}</td>'
+            f'<td><div class="actions">'
+            f'<button class="btn-review" onclick="abrirModal(\'{job_id}\')">👁 Revisar</button>'
+            + send_btn +
+            '</div></td></tr>\n'
+        )
 
+    jobs_json = json.dumps(jobs, ensure_ascii=False)
     html = f"""<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -267,11 +264,14 @@ def generar_dashboard(jobs: dict, apps: dict):
 <div class="toast" id="toast"></div>
 
 <script>
-// Estado en memoria
+// Datos de las ofertas embebidos
+const JOBS_DATA = {jobs_json};
+
+// Configuración GitHub (el token se lee de localStorage)
+const GITHUB_OWNER = 'lucasgabrielsosa167-oss';
+const GITHUB_REPO  = 'job-tracker';
+
 let currentJobId = null;
-const GITHUB_OWNER = 'REEMPLAZAR_OWNER';
-const GITHUB_REPO = 'REEMPLAZAR_REPO';
-const GITHUB_TOKEN = '';  // No poner token acá — se usa el workflow
 
 function filtrar(estado, btn) {{
   document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
@@ -289,12 +289,14 @@ function buscar(q) {{
   }});
 }}
 
-function revisar(id, titulo, empresa, emailBody, cv) {{
+function abrirModal(id) {{
+  const job = JOBS_DATA[id] || {{}};
+  const analisis = job.analisis || {{}};
   currentJobId = id;
-  document.getElementById('modal-titulo').textContent = titulo;
-  document.getElementById('modal-empresa').textContent = empresa;
-  document.getElementById('modal-body').value = emailBody;
-  // Seleccionar el CV sugerido
+  document.getElementById('modal-titulo').textContent = job.titulo || '';
+  document.getElementById('modal-empresa').textContent = job.empresa || '';
+  document.getElementById('modal-body').value = analisis.intro_email || '';
+  const cv = analisis.cv || '';
   const sel = document.getElementById('modal-cv');
   for (let i = 0; i < sel.options.length; i++) {{
     if (sel.options[i].value === cv) {{ sel.selectedIndex = i; break; }}
@@ -308,24 +310,12 @@ function cerrarModal() {{
 }}
 
 function confirmarEnvio() {{
+  const job = JOBS_DATA[currentJobId] || {{}};
   const body = document.getElementById('modal-body').value;
-  const cv = document.getElementById('modal-cv').value;
-  const titulo = document.getElementById('modal-titulo').textContent;
-  const empresa = document.getElementById('modal-empresa').textContent;
+  const cv   = document.getElementById('modal-cv').value;
+  const ghToken = localStorage.getItem('gh_token') || '';
 
-  // Disparar GitHub Actions workflow via API
-  const payload = {{
-    ref: 'main',
-    inputs: {{
-      job_id: currentJobId,
-      email_body: body,
-      cv_folder: cv,
-      job_titulo: titulo,
-      job_empresa: empresa,
-    }}
-  }};
-
-  // Guardar en localStorage para tracking local
+  // Guardar en localStorage
   const apps = JSON.parse(localStorage.getItem('applications') || '{{}}');
   apps[currentJobId] = {{ estado: 'enviado', cv, fecha: new Date().toISOString() }};
   localStorage.setItem('applications', JSON.stringify(apps));
@@ -342,26 +332,33 @@ function confirmarEnvio() {{
   }}
 
   cerrarModal();
-  mostrarToast('📤 Enviando CV... El sistema lo procesará en segundos.');
+  mostrarToast('📤 Enviando CV...');
 
-  // Llamar al workflow de GitHub Actions
-  if (GITHUB_OWNER !== 'REEMPLAZAR_OWNER') {{
+  if (ghToken) {{
     fetch(`https://api.github.com/repos/${{GITHUB_OWNER}}/${{GITHUB_REPO}}/actions/workflows/send_application.yml/dispatches`, {{
       method: 'POST',
       headers: {{
-        'Authorization': `token ${{localStorage.getItem('gh_token') || ''}}`,
+        'Authorization': `token ${{ghToken}}`,
         'Content-Type': 'application/json',
       }},
-      body: JSON.stringify(payload),
+      body: JSON.stringify({{
+        ref: 'main',
+        inputs: {{
+          job_id: currentJobId,
+          email_body: body,
+          cv_folder: cv,
+          job_titulo: job.titulo || '',
+          job_empresa: job.empresa || '',
+          email_destino: job.email_contacto || '',
+        }}
+      }}),
     }}).then(r => {{
       if (r.ok) mostrarToast('✅ CV enviado con éxito!');
-      else mostrarToast('⚠ Revisá tu token de GitHub en ajustes.');
-    }}).catch(() => mostrarToast('⚠ Error de red al disparar el workflow.'));
+      else mostrarToast('⚠ Revisá tu token de GitHub.');
+    }}).catch(() => mostrarToast('⚠ Error de red.'));
+  }} else {{
+    mostrarToast('⚠ Configurá tu GitHub token primero.');
   }}
-}}
-
-function enviarCV(id, titulo, empresa) {{
-  revisar(id, titulo, empresa, '', '');
 }}
 
 function mostrarToast(msg) {{
