@@ -127,20 +127,17 @@ def _generar_intro(titulo: str, empresa: str, keywords: list[str]) -> str:
     carrera = PERFIL["carrera"]
     uni = PERFIL["universidad"]
     anio = PERFIL["anio_carrera"]
-    promedio = PERFIL["promedio"]
 
     kw_str = ", ".join(keywords[:4]) if keywords else "procesos industriales"
 
     return f"""Estimados,
 
-Me dirijo a ustedes en respuesta a la convocatoria de {titulo} en {empresa}.
+Mi nombre es {nombre} y me comunico con ustedes para postularme a la posición de {titulo} en {empresa}.
 
-Soy {nombre}, estudiante avanzado de {carrera} en {uni} ({anio} aprobado, promedio {promedio}/10). También cuento con el título de Técnico Electromecánico (EEST N.°2 Berazategui, 2022).
+Soy estudiante de {anio} de {carrera} en la {uni} y cuento además con el título de Técnico Electromecánico. A lo largo de mi formación he desarrollado conocimientos en {kw_str}, que considero relevantes para el puesto.
 
-Mi formación me ha brindado una base sólida en {kw_str}, áreas que considero clave para el rol. Tengo disponibilidad de lunes a viernes en horario de mañana y movilidad propia.
+Adjunto mi CV para que puedan conocer mi perfil con mayor detalle. Quedo a su disposición ante cualquier consulta y agradezco de antemano el tiempo dedicado a mi postulación.
 
-Adjunto mi CV para su consideración. Quedo a disposición para cualquier consulta.
-
-Muchas gracias,
+Saludos cordiales,
 {nombre}
 {PERFIL["email"]} | {PERFIL["telefono"]}"""
