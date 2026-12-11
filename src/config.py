@@ -93,37 +93,36 @@ SKILLS = [
     "procesos industriales",
 ]
 
-# CVs disponibles: nombre_archivo → keywords del perfil
+# CVs por área (sin nombre de empresa — genéricos)
 CVS_PERFILES = {
-    "10_RosarioBus_ControlDeGestion":          ["control gestión", "análisis", "datos", "finanzas"],
-    "11_AlbanoCozzuol":                        ["logística", "transporte", "operaciones"],
-    "11_Universia_Eficiencia":                 ["eficiencia", "procesos", "mejora continua"],
-    "12_LaCaja_Pasantia_Estrategia_Negocios":  ["estrategia", "negocios", "proyectos", "evaluación"],
-    "12_VASA_ControlCalidad":                  ["control calidad", "calidad", "iso", "procesos"],
-    "13_Nutrien_Compras":                      ["compras", "procurement", "proveedores", "negociación"],
-    "13_VASA_Proyectos":                       ["proyectos", "planificación", "gestión proyectos"],
-    "14_Dromex":                               ["seguridad", "higiene", "eps", "seguridad industrial"],
-    "14_Nutrien_ControlInterno":               ["control interno", "auditoría", "compliance", "riesgos"],
-    "15_Adecco_Manufactura":                   ["manufactura", "producción", "planta", "operaciones"],
-    "15_Adecco_LogisticaOperaciones":          ["logística", "operaciones", "supply chain", "almacén"],
-    "16_LaSerenisima":                         ["alimentos", "producción", "manufactura", "calidad"],
-    "16_LouisDreyfus_Pasante_Analitica_Datos": ["analítica", "datos", "excel", "power bi", "análisis"],
-    "17_Nutrien_Compras":                      ["compras", "abastecimiento", "materiales"],
-    "17_TEConnectivity":                       ["electrónica", "manufacturing", "calidad"],
-    "18_Signify":                              ["iluminación", "proyectos", "energía", "sustentabilidad"],
-    "19_Ceibos":                               ["industria", "operaciones", "procesos"],
-    "19_Greif":                                ["manufactura", "envases", "producción"],
-    "20_Scania_Pasante_Logistica":             ["logística", "supply chain", "almacén", "distribución"],
-    "21_Universia_Clorox":                     ["consumo masivo", "operaciones", "supply chain"],
-    "22_ABInBev_Quilmes_Pasantia_Manufactura": ["manufactura", "producción", "cerveza", "planta", "mejora continua"],
-    "23_Sinteplast_Pasantia_Procesos":         ["procesos", "pintura", "calidad", "producción"],
-    "24_YPF_Pasantia_Ingenieria":              ["energía", "petróleo", "ingeniería", "proyectos"],
-    "25_Ternium_Pasantia_Produccion":          ["acero", "producción", "manufactura", "siderurgia"],
-    "26_AXION_PAE_Pasantia_Operaciones":       ["energía", "petróleo", "operaciones", "refinery"],
-    "27_ShellSignar":                          ["energía", "combustibles", "operaciones"],
-    "28_Bridgestone_Pasantia_Manufactura":     ["manufactura", "neumáticos", "producción", "calidad"],
-    "29_Molinos":                              ["alimentos", "producción", "manufactura", "molinos"],
-    "30_PhilipMorris":                         ["manufactura", "operaciones", "tabaco", "producción"],
+    "area_manufactura": [
+        "manufactura", "producción", "planta", "mejora continua", "lean", "kaizen",
+        "5s", "operario", "calidad", "iso", "alimentos", "acero", "siderurgia",
+        "neumáticos", "envases", "pintura", "procesos productivos",
+    ],
+    "area_logistica": [
+        "logística", "supply chain", "almacén", "distribución", "transporte",
+        "inventario", "stock", "cadena de suministro", "consumo masivo",
+        "abastecimiento logístico", "warehouse",
+    ],
+    "area_compras": [
+        "compras", "procurement", "proveedores", "negociación", "sourcing",
+        "abastecimiento", "materiales", "licitación", "cotización", "contratos",
+    ],
+    "area_proyectos": [
+        "proyectos", "planificación", "control gestión", "análisis", "datos",
+        "excel", "power bi", "estrategia", "evaluación proyectos", "van", "tir",
+        "control interno", "auditoría", "finanzas", "presupuesto", "reporting",
+        "analítica", "business intelligence",
+    ],
+    "area_energia": [
+        "energía", "petróleo", "oil", "gas", "refinery", "refinería", "combustibles",
+        "sustentabilidad", "renovable", "eléctrica", "utilities", "plantas de energía",
+    ],
+    "area_general": [
+        "ingeniería industrial", "estudiante", "pasantía", "trainee", "junior",
+        "operaciones", "industria", "electromecánica", "mantenimiento", "técnico",
+    ],
 }
 
 # Ruta base de los CVs

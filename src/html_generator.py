@@ -257,20 +257,12 @@ def generar_dashboard(jobs: dict, apps: dict):
     <div class="cv-selector">
       <label>CV a adjuntar:</label>
       <select id="modal-cv">
-        <option value="22_ABInBev_Quilmes_Pasantia_Manufactura">ABInBev — Manufactura y Operaciones</option>
-        <option value="20_Scania_Pasante_Logistica">Scania — Logística y Supply Chain</option>
-        <option value="12_LaCaja_Pasantia_Estrategia_Negocios">La Caja — Estrategia y Proyectos</option>
-        <option value="16_LouisDreyfus_Pasante_Analitica_Datos">Louis Dreyfus — Analítica de Datos</option>
-        <option value="25_Ternium_Pasantia_Produccion">Ternium — Producción / Acero</option>
-        <option value="28_Bridgestone_Pasantia_Manufactura">Bridgestone — Manufactura</option>
-        <option value="24_YPF_Pasantia_Ingenieria">YPF — Energía / Ingeniería</option>
-        <option value="26_AXION_PAE_Pasantia_Operaciones">AXION/PAE — Energía / Operaciones</option>
-        <option value="14_Nutrien_ControlInterno">Nutrien — Control Interno / Riesgos</option>
-        <option value="13_Nutrien_Compras">Nutrien — Compras / Procurement</option>
-        <option value="12_VASA_ControlCalidad">VASA — Control de Calidad</option>
-        <option value="30_PhilipMorris">Philip Morris — Manufactura</option>
-        <option value="29_Molinos">Molinos — Alimentos</option>
-        <option value="16_LaSerenisima">La Serenísima — Alimentos/Producción</option>
+        <option value="area_manufactura">Manufactura / Producción / Calidad</option>
+        <option value="area_logistica">Logística / Supply Chain / Almacén</option>
+        <option value="area_compras">Compras / Procurement / Proveedores</option>
+        <option value="area_proyectos">Proyectos / Datos / Control de Gestión</option>
+        <option value="area_energia">Energía / Petróleo / Operaciones</option>
+        <option value="area_general">General (otros puestos)</option>
       </select>
     </div>
     <div class="modal-actions">
