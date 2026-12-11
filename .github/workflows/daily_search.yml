@@ -26,8 +26,9 @@ jobs:
       - name: Instalar dependencias Python
         run: pip install -r requirements.txt
 
-      - name: Instalar Chromium (Playwright)
-        run: python -m playwright install --with-deps chromium
+      - name: Instalar Chromium (Playwright — opcional)
+        run: python -m playwright install chromium || echo "Playwright no disponible, se omite LinkedIn Posts"
+        continue-on-error: true
 
       - name: Ejecutar búsqueda de ofertas
         env:
