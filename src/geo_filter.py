@@ -66,28 +66,44 @@ def geocodificar(lugar: str) -> tuple[float, float] | None:
 
 
 def esta_dentro_del_radio(lugar: str, radio_km: int = 40) -> bool:
-    """True si el lugar está dentro del radio de búsqueda."""
+    return distancia_km(lugar, radio_km) <= radio_km
+
+
+def distancia_km(lugar: str, radio_km: int = 40) -> float:
+    """
+    Distancia estimada en km desde Berazategui al lugar indicado.
+    Retorna 0 para remoto, 999 si fuera del radio conocido.
+    """
     lugar_lower = lugar.lower()
 
-    # Siempre OK: remoto, híbrido
-    if any(z in lugar_lower for z in ["remoto", "home office", "híbrido", "hibrido"]):
-        return True
+    if any(z in lugar_lower for z in ["remoto", "home office", "híbrido", "hibrido", "remota"]):
+        return 0
 
-    # Descarte rápido por zonas conocidas lejos
     for zona in ZONAS_LEJOS:
         if zona in lugar_lower:
-            return False
+            return 999
 
-    # Aceptación rápida por zonas conocidas cerca
     for zona in ZONAS_OK:
         if zona in lugar_lower:
-            return True
+            # Distancias aproximadas para zonas conocidas
+            DIST_APROX = {
+                "berazategui": 2, "quilmes": 8, "bernal": 10,
+                "avellaneda": 18, "lanús": 15, "lanus": 15,
+                "lomas de zamora": 20, "banfield": 22, "temperley": 24,
+                "adrogué": 26, "adrogue": 26, "monte grande": 30,
+                "ezeiza": 35, "san justo": 35, "la plata": 25,
+                "florencio varela": 10, "wilde": 12, "dock sud": 14,
+                "barracas": 20, "san telmo": 22, "montserrat": 23,
+                "microcentro": 23, "retiro": 25, "palermo": 27,
+                "belgrano": 29, "nuñez": 30, "nunez": 30,
+                "caballito": 25, "flores": 23, "caba": 23,
+                "buenos aires": 23, "capital federal": 23, "gba sur": 20,
+            }
+            return DIST_APROX.get(zona, 25)
 
-    # Geocodificar si no hay match rápido
     coords = geocodificar(lugar)
     if coords:
         dist = haversine(LAT_REF, LON_REF, coords[0], coords[1])
-        return dist <= radio_km
+        return dist
 
-    # Si no podemos determinar, incluir (mejor falso positivo que falso negativo)
-    return True
+    return 20  # asumimos dentro si no podemos determinar

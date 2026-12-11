@@ -1,30 +1,50 @@
 """
-Motor de matching ATS: elige el mejor CV para cada oferta
-y verifica honestamente si Lucas califica.
+Motor de análisis de ofertas: área, ATS score, mensaje sugerido.
+Sin selección de CV — el usuario aplica manualmente.
 """
 import re
-from typing import Optional
-from src.config import CVS_PERFILES, SKILLS, DEAL_BREAKERS, PERFIL
+from src.config import SKILLS, PERFIL
 
-# Requisitos que Lucas NO tiene — si la oferta los exige, se descarta
 HARD_REJECTS = {
-    # Inglés
     "inglés avanzado", "inglés fluido", "inglés intermedio-avanzado",
     "english advanced", "advanced english", "fluent english",
     "english proficiency", "bilingual",
-    # Experiencia excesiva
     "2 años de experiencia", "3 años de experiencia",
     "5 años de experiencia", "2+ años", "3+ años",
-    # Graduados
     "graduado", "recibido", "título obtenido",
     "matrícula habilitante", "matriculado",
-    # Otras carreras
     "contador", "abogado", "médico", "psicólogo",
-    # Carné de conducir que no tiene
     "registro categoria b", "licencia b",
 }
 
-# Skills de Lucas (en texto libre para match)
+AREAS_KEYWORDS = {
+    "Manufactura": [
+        "manufactura", "producción", "planta", "mejora continua", "lean", "kaizen",
+        "5s", "calidad", "iso", "alimentos", "acero", "neumáticos", "envases",
+        "procesos productivos", "operador", "pintura", "siderurgia",
+    ],
+    "Logística": [
+        "logística", "supply chain", "almacén", "distribución", "transporte",
+        "inventario", "stock", "cadena de suministro", "consumo masivo",
+        "warehouse", "abastecimiento logístico",
+    ],
+    "Compras": [
+        "compras", "procurement", "proveedores", "negociación", "sourcing",
+        "abastecimiento", "materiales", "licitación", "cotización", "contratos",
+    ],
+    "Proyectos": [
+        "proyectos", "planificación", "control gestión", "análisis", "datos",
+        "excel", "power bi", "estrategia", "evaluación proyectos", "van", "tir",
+        "control interno", "auditoría", "finanzas", "presupuesto", "reporting",
+        "analítica", "business intelligence",
+    ],
+    "Energía": [
+        "energía", "petróleo", "oil", "gas", "refinery", "refinería", "combustibles",
+        "sustentabilidad", "renovable", "eléctrica", "utilities",
+    ],
+}
+
+EMAIL_RE = re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')
 LUCAS_SKILLS = " ".join(SKILLS).lower()
 
 
@@ -32,7 +52,6 @@ def _tokenize(text: str) -> set[str]:
     text = text.lower()
     text = re.sub(r"[^\w\s]", " ", text)
     tokens = set(text.split())
-    # bigrams
     words = text.split()
     for i in range(len(words) - 1):
         tokens.add(f"{words[i]} {words[i+1]}")
@@ -40,104 +59,92 @@ def _tokenize(text: str) -> set[str]:
 
 
 def califica(titulo: str, descripcion: str) -> tuple[bool, str]:
-    """
-    Verifica si Lucas califica para el puesto.
-    Retorna (califica: bool, razon: str).
-    Honestidad ante todo: si no cumple algo clave, descarta.
-    """
     texto = (titulo + " " + descripcion).lower()
-
     for req in HARD_REJECTS:
         if req in texto:
             return False, f"Requiere: '{req}' — Lucas no cumple"
-
-    # Verificar que sea pasantía / estudiante / trainee
     es_pasantia = any(p in texto for p in [
         "pasant", "trainee", "práctic", "practic", "intern",
         "estudiante", "beca", "graduand", "cursand",
     ])
     if not es_pasantia:
         return False, "No parece ser pasantía/trainee para estudiantes"
-
     return True, "OK"
 
 
-def match_score(descripcion: str, cv_keywords: list[str]) -> float:
-    """Score 0-1 de cuántos keywords del CV aparecen en la descripción."""
-    if not descripcion or not cv_keywords:
-        return 0.0
-    desc_tokens = _tokenize(descripcion)
-    matches = sum(1 for kw in cv_keywords if kw in descripcion.lower())
-    return matches / max(len(cv_keywords), 1)
-
-
-def elegir_cv(titulo: str, descripcion: str) -> Optional[str]:
-    """
-    Elige el nombre de carpeta del CV más apropiado para el puesto.
-    Retorna None si ninguno es claramente mejor.
-    """
+def clasificar_area(titulo: str, descripcion: str) -> str:
     texto = (titulo + " " + descripcion).lower()
-    mejor_cv = None
-    mejor_score = -1.0
-
-    for carpeta, keywords in CVS_PERFILES.items():
-        score = match_score(texto, keywords)
+    mejor_area = "General"
+    mejor_score = 0
+    for area, keywords in AREAS_KEYWORDS.items():
+        score = sum(1 for kw in keywords if kw in texto)
         if score > mejor_score:
             mejor_score = score
-            mejor_cv = carpeta
-
-    return mejor_cv
-
-
-def analisis_reclutador(titulo: str, empresa: str, descripcion: str) -> dict:
-    """
-    Análisis desde la perspectiva de un reclutador:
-    - ¿Califica Lucas?
-    - ¿Qué CV usar?
-    - ¿Qué destacar en el email?
-    - Puntuación de match (0-100)
-    """
-    ok, razon = califica(titulo, descripcion)
-    if not ok:
-        return {"califica": False, "razon": razon}
-
-    cv_elegido = elegir_cv(titulo, descripcion)
-    score = int(match_score(descripcion, SKILLS) * 100)
-
-    # Keywords de la oferta que Lucas tiene
-    desc_tokens = _tokenize(descripcion)
-    lucas_tokens = _tokenize(LUCAS_SKILLS)
-    keywords_match = [kw for kw in SKILLS if kw in descripcion.lower()]
-
-    # Preparar intro personalizada del email
-    intro = _generar_intro(titulo, empresa, keywords_match)
-
-    return {
-        "califica": True,
-        "razon": "OK",
-        "cv": cv_elegido,
-        "score": max(score, 30),  # mínimo 30 para que siempre haya algo
-        "keywords_match": keywords_match[:8],
-        "intro_email": intro,
-    }
+            mejor_area = area
+    return mejor_area
 
 
-def _generar_intro(titulo: str, empresa: str, keywords: list[str]) -> str:
+def extraer_email(descripcion: str) -> str:
+    matches = EMAIL_RE.findall(descripcion)
+    # Excluir emails genéricos o de plataformas
+    for m in matches:
+        if not any(x in m.lower() for x in ["noreply", "example", "linkedin", "computrabajo"]):
+            return m
+    return ""
+
+
+def match_score(descripcion: str) -> int:
+    if not descripcion:
+        return 30
+    matches = sum(1 for kw in SKILLS if kw in descripcion.lower())
+    return max(int(matches / max(len(SKILLS), 1) * 100), 30)
+
+
+def generar_asunto(titulo: str) -> str:
+    return f"Postulación — {titulo} — Lucas Gabriel Sosa"
+
+
+def generar_mensaje(titulo: str, empresa: str, keywords: list[str]) -> str:
     nombre = PERFIL["nombre"]
     carrera = PERFIL["carrera"]
     uni = PERFIL["universidad"]
     anio = PERFIL["anio_carrera"]
-
     kw_str = ", ".join(keywords[:4]) if keywords else "procesos industriales"
+    return (
+        f"Estimados,\n\n"
+        f"Mi nombre es {nombre} y me comunico con ustedes para postularme "
+        f"a la posición de {titulo} en {empresa}.\n\n"
+        f"Soy estudiante de {anio} de {carrera} en la {uni} y cuento además con el "
+        f"título de Técnico Electromecánico. A lo largo de mi formación he desarrollado "
+        f"conocimientos en {kw_str}, que considero relevantes para el puesto.\n\n"
+        f"Adjunto mi CV para que puedan conocer mi perfil con mayor detalle. "
+        f"Quedo a su disposición ante cualquier consulta y agradezco de antemano "
+        f"el tiempo dedicado a mi postulación.\n\n"
+        f"Saludos cordiales,\n"
+        f"{nombre}\n"
+        f"{PERFIL['email']} | {PERFIL['telefono']}"
+    )
 
-    return f"""Estimados,
 
-Mi nombre es {nombre} y me comunico con ustedes para postularme a la posición de {titulo} en {empresa}.
+def analisis_reclutador(titulo: str, empresa: str, descripcion: str) -> dict:
+    ok, razon = califica(titulo, descripcion)
+    if not ok:
+        return {"califica": False, "razon": razon}
 
-Soy estudiante de {anio} de {carrera} en la {uni} y cuento además con el título de Técnico Electromecánico. A lo largo de mi formación he desarrollado conocimientos en {kw_str}, que considero relevantes para el puesto.
+    keywords_match = [kw for kw in SKILLS if kw in descripcion.lower()]
+    score = match_score(descripcion)
+    area = clasificar_area(titulo, descripcion)
+    email = extraer_email(descripcion)
+    asunto = generar_asunto(titulo)
+    mensaje = generar_mensaje(titulo, empresa, keywords_match)
 
-Adjunto mi CV para que puedan conocer mi perfil con mayor detalle. Quedo a su disposición ante cualquier consulta y agradezco de antemano el tiempo dedicado a mi postulación.
-
-Saludos cordiales,
-{nombre}
-{PERFIL["email"]} | {PERFIL["telefono"]}"""
+    return {
+        "califica": True,
+        "razon": "OK",
+        "score": score,
+        "keywords_match": keywords_match[:8],
+        "area": area,
+        "email_contacto": email,
+        "asunto_sugerido": asunto,
+        "mensaje_sugerido": mensaje,
+    }

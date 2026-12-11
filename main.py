@@ -1,27 +1,23 @@
 #!/usr/bin/env python3
 """
 Job Tracker — Lucas Gabriel Sosa
-Busca ofertas en todas las plataformas, filtra, hace matching de CV
+Busca ofertas en todas las plataformas, filtra, hace análisis ATS
 y actualiza el dashboard HTML.
 """
 import json
-import os
 import sys
 import time
-import hashlib
 from datetime import datetime
 from pathlib import Path
 
-# Agregar src al path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from src.config import KEYWORDS_BUSQUEDA, RADIO_KM, PLATAFORMAS
-from src.geo_filter import esta_dentro_del_radio
+from src.geo_filter import esta_dentro_del_radio, distancia_km
 from src.cv_matcher import analisis_reclutador
 
 DATA_DIR = Path(__file__).parent / "data"
 JOBS_FILE = DATA_DIR / "jobs.json"
-APPS_FILE = DATA_DIR / "applications.json"
 DOCS_DIR = Path(__file__).parent / "docs"
 
 
@@ -34,17 +30,6 @@ def cargar_jobs() -> dict:
 def guardar_jobs(jobs: dict):
     DATA_DIR.mkdir(exist_ok=True)
     JOBS_FILE.write_text(json.dumps(jobs, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
-def cargar_apps() -> dict:
-    if APPS_FILE.exists():
-        return json.loads(APPS_FILE.read_text(encoding="utf-8"))
-    return {}
-
-
-def guardar_apps(apps: dict):
-    DATA_DIR.mkdir(exist_ok=True)
-    APPS_FILE.write_text(json.dumps(apps, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def scrape_plataforma(nombre: str) -> list[dict]:
@@ -69,7 +54,6 @@ def scrape_plataforma(nombre: str) -> list[dict]:
 
 
 def obtener_descripcion(oferta: dict) -> str:
-    """Intenta obtener la descripción completa de la oferta."""
     try:
         plat = oferta.get("plataforma", "").lower()
         url = oferta.get("url", "")
@@ -80,6 +64,12 @@ def obtener_descripcion(oferta: dict) -> str:
             return obtener_descripcion(url)
         elif plat == "computrabajo":
             from src.scrapers.computrabajo import obtener_descripcion
+            return obtener_descripcion(url)
+        elif plat == "bumeran":
+            from src.scrapers.bumeran import obtener_descripcion
+            return obtener_descripcion(url)
+        elif plat == "zonajobs":
+            from src.scrapers.zonajobs import obtener_descripcion
             return obtener_descripcion(url)
     except Exception:
         pass
@@ -92,10 +82,9 @@ def run():
     print(f"{'='*60}\n")
 
     jobs = cargar_jobs()
-    apps = cargar_apps()
     nuevas = []
 
-    # 1. Scraping
+    # 1. Scraping de portales
     todas = []
     for plat in PLATAFORMAS:
         resultados = scrape_plataforma(plat)
@@ -103,17 +92,27 @@ def run():
         todas.extend(resultados)
         time.sleep(2)
 
+    # 2. Scraping de posts de LinkedIn (RRHH)
+    try:
+        from src.scrapers.linkedin_posts import buscar_posts
+        posts = buscar_posts()
+        print(f"    {len(posts)} posts de RRHH encontrados")
+        todas.extend(posts)
+    except Exception as e:
+        print(f"    Posts LinkedIn: {e}")
+
     print(f"\nTotal bruto: {len(todas)} ofertas\n")
 
-    # 2. Filtrar y analizar
+    # 3. Filtrar y analizar
     for oferta in todas:
         job_id = oferta["id"]
         if job_id in jobs:
-            continue  # ya conocida
+            continue
 
         # Filtro geográfico
-        if not esta_dentro_del_radio(oferta.get("lugar", ""), RADIO_KM):
-            print(f"  [LEJOS] {oferta['titulo']} — {oferta['lugar']}")
+        km = distancia_km(oferta.get("lugar", ""))
+        if km > RADIO_KM:
+            print(f"  [LEJOS {km:.0f}km] {oferta['titulo']}")
             continue
 
         # Obtener descripción
@@ -121,7 +120,7 @@ def run():
         oferta["descripcion"] = desc
         time.sleep(1)
 
-        # Análisis como reclutador
+        # Análisis
         analisis = analisis_reclutador(
             oferta["titulo"],
             oferta["empresa"],
@@ -132,25 +131,33 @@ def run():
             print(f"  [NO CALIFICA] {oferta['titulo']} — {analisis['razon']}")
             continue
 
+        # Email: del análisis o del campo del scraper
+        email = analisis.pop("email_contacto", "") or oferta.get("email_contacto", "")
+
         oferta["analisis"] = analisis
         oferta["estado"] = "nuevo"
         oferta["fecha_encontrada"] = datetime.now().isoformat()
+        oferta["distancia_km"] = round(km, 1)
+        oferta["area"] = analisis.get("area", "General")
+        oferta["email_contacto"] = email
+        oferta["asunto_sugerido"] = analisis.get("asunto_sugerido", "")
+        oferta["mensaje_sugerido"] = analisis.get("mensaje_sugerido", "")
 
         jobs[job_id] = oferta
         nuevas.append(oferta)
-        print(f"  [✓ NUEVO] {oferta['titulo']} @ {oferta['empresa']} (score {analisis['score']})")
+        print(f"  [✓] {oferta['titulo']} @ {oferta['empresa']} | {km:.0f}km | ATS {analisis['score']}%")
 
     guardar_jobs(jobs)
     print(f"\n{len(nuevas)} ofertas nuevas encontradas.")
 
-    # 3. Generar HTML
+    # 4. Generar dashboard
     from src.html_generator import generar_dashboard
-    generar_dashboard(jobs, apps)
-    print("Dashboard HTML actualizado.")
+    generar_dashboard(jobs)
+    print("Dashboard actualizado.")
 
     return nuevas
 
 
 if __name__ == "__main__":
-    nuevas = run()
+    run()
     sys.exit(0)

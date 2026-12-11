@@ -1,433 +1,503 @@
-"""Genera el dashboard HTML estático que se publica en GitHub Pages."""
+"""Genera el dashboard HTML estático publicado en GitHub Pages."""
 from pathlib import Path
 from datetime import datetime
 import json
 
 DOCS_DIR = Path(__file__).parent.parent / "docs"
 
-ESTADO_BADGE = {
-    "nuevo":     ('<span class="badge new">🔵 Nuevo</span>', "new"),
-    "revisado":  ('<span class="badge reviewed">👁 Revisado</span>', "reviewed"),
-    "enviado":   ('<span class="badge sent">✅ Enviado</span>', "sent"),
-    "rechazado": ('<span class="badge rejected">❌ Rechazado</span>', "rejected"),
-    "entrevista":('<span class="badge interview">🎯 Entrevista</span>', "interview"),
+AREA_COLORS = {
+    "Manufactura": "#3b82f6",
+    "Logística":   "#10b981",
+    "Compras":     "#f59e0b",
+    "Proyectos":   "#8b5cf6",
+    "Energía":     "#ef4444",
+    "General":     "#6b7280",
 }
 
 
 def _safe(text: str) -> str:
-    return (text or "").replace('"', '&quot;').replace("<", "&lt;").replace(">", "&gt;")
+    return (text or "").replace('"', '&quot;').replace("<", "&lt;").replace(">", "&gt;").replace("'", "&#39;")
 
 
-def generar_dashboard(jobs: dict, apps: dict):
+def _fecha_relativa(iso: str) -> str:
+    if not iso:
+        return ""
+    try:
+        d = datetime.fromisoformat(iso[:19])
+        delta = (datetime.now() - d).days
+        if delta == 0:
+            return "Hoy"
+        if delta == 1:
+            return "Ayer"
+        if delta < 7:
+            return f"Hace {delta} días"
+        if delta < 30:
+            return f"Hace {delta // 7} sem."
+        return d.strftime("%d/%m/%Y")
+    except Exception:
+        return iso[:10]
+
+
+def _card(job: dict) -> str:
+    analisis = job.get("analisis", {})
+    area = job.get("area", "General")
+    color = AREA_COLORS.get(area, "#6b7280")
+    score = analisis.get("score", 0)
+    score_color = "#22c55e" if score >= 65 else "#f59e0b" if score >= 45 else "#94a3b8"
+    keywords = analisis.get("keywords_match", [])
+    kw_text = " · ".join(keywords[:6]) if keywords else ""
+
+    titulo = _safe(job.get("titulo", ""))
+    empresa = _safe(job.get("empresa", "N/D"))
+    lugar = _safe(job.get("lugar", ""))
+    km = job.get("distancia_km", 0)
+    fecha = _fecha_relativa(job.get("fecha_encontrada", ""))
+    plataforma = _safe(job.get("plataforma", ""))
+    url = job.get("url", "#")
+    job_id = job.get("id", "")
+    email = job.get("email_contacto", "")
+    estado = job.get("estado", "nuevo")
+
+    km_text = "🏠 Remoto" if km == 0 else f"📍 {lugar} · {km:.0f} km"
+
+    # Badge de estado
+    estado_badges = {
+        "nuevo": '<span class="estado-badge estado-nuevo">Nuevo</span>',
+        "revisado": '<span class="estado-badge estado-revisado">Revisado</span>',
+        "aplicado": '<span class="estado-badge estado-aplicado">Aplicado</span>',
+        "entrevista": '<span class="estado-badge estado-entrevista">Entrevista 🎯</span>',
+        "rechazado": '<span class="estado-badge estado-rechazado">Descartado</span>',
+    }
+    estado_badge = estado_badges.get(estado, "")
+
+    # Botón de contacto
+    if email:
+        contact_btn = f'<button class="btn-contact" onclick="abrirContacto(\'{job_id}\')">✉️ Ver contacto</button>'
+    else:
+        contact_btn = f'<a class="btn-contact" href="{url}" target="_blank" rel="noopener">🔗 Ir a aplicar</a>'
+
+    # Plataforma badge color
+    plat_cls = plataforma.lower().replace(" ", "-")
+
+    return f'''<div class="card"
+         data-id="{job_id}"
+         data-area="{area}"
+         data-score="{score}"
+         data-km="{km}"
+         data-fecha="{job.get("fecha_encontrada", "")}"
+         data-estado="{estado}">
+  <div class="card-top">
+    <span class="area-pill" style="background:{color}">{area}</span>
+    <span class="plat-pill plat-{plat_cls}">{plataforma}</span>
+    {estado_badge}
+  </div>
+  <h3 class="card-titulo">
+    <a href="{url}" target="_blank" rel="noopener">{titulo}</a>
+  </h3>
+  <div class="card-empresa">{empresa}</div>
+  <div class="card-meta">
+    <span>{km_text}</span>
+    <span>🗓 {fecha}</span>
+  </div>
+  <div class="score-row">
+    <div class="score-bar-wrap">
+      <div class="score-bar-fill" style="width:{score}%;background:{score_color}"></div>
+    </div>
+    <span class="score-label" style="color:{score_color}">ATS {score}%</span>
+  </div>
+  {f'<div class="kw-tags">{kw_text}</div>' if kw_text else ''}
+  <div class="card-actions">
+    <a class="btn-ver" href="{url}" target="_blank" rel="noopener">🔍 Ver oferta</a>
+    {contact_btn}
+  </div>
+</div>'''
+
+
+def generar_dashboard(jobs: dict):
     DOCS_DIR.mkdir(exist_ok=True)
 
-    # Ordenar: nuevo primero, luego por fecha
-    sorted_jobs = sorted(
-        jobs.values(),
-        key=lambda j: (
-            0 if j.get("estado") == "nuevo" else 1,
-            j.get("fecha_encontrada", ""),
-        ),
-        reverse=True,
-    )
+    total = len(jobs)
+    nuevos = sum(1 for j in jobs.values() if j.get("estado") == "nuevo")
+    aplicados = sum(1 for j in jobs.values() if j.get("estado") in ["aplicado", "entrevista"])
+    score_avg = int(sum(j.get("analisis", {}).get("score", 0) for j in jobs.values()) / max(total, 1))
 
-    stats = {
-        "total": len(jobs),
-        "nuevos": sum(1 for j in jobs.values() if j.get("estado") == "nuevo"),
-        "enviados": sum(1 for j in jobs.values() if j.get("estado") == "enviado"),
-        "entrevistas": sum(1 for j in jobs.values() if j.get("estado") == "entrevista"),
-    }
+    # Ordenar por fecha desc por defecto
+    sorted_jobs = sorted(jobs.values(), key=lambda j: j.get("fecha_encontrada", ""), reverse=True)
 
-    rows = ""
-    for job in sorted_jobs:
-        analisis = job.get("analisis", {})
-        estado = job.get("estado", "nuevo")
-        badge_html, badge_cls = ESTADO_BADGE.get(estado, (estado, ""))
-        score = analisis.get("score", 0)
-        keywords = ", ".join(analisis.get("keywords_match", []))
-        plataforma = job.get("plataforma", "")
-        empresa = _safe(job.get("empresa", "N/D"))
-        titulo = _safe(job.get("titulo", ""))
-        lugar = _safe(job.get("lugar", ""))
-        url = job.get("url", "#")
-        fecha = job.get("fecha_encontrada", "")[:10]
-        job_id = job.get("id", "")
+    cards_html = "\n".join(_card(j) for j in sorted_jobs)
 
-        score_color = "#22c55e" if score >= 60 else "#f59e0b" if score >= 40 else "#94a3b8"
-        can_send = estado not in ["enviado", "entrevista", "rechazado"]
-        send_btn = f'<button class="btn-send" onclick="abrirModal(\'{job_id}\')" {"" if estado in ["nuevo","revisado"] else "disabled"}>📤 Enviar CV</button>' if can_send else ""
+    # JSON para el modal de contacto
+    contact_data = {}
+    for jid, j in jobs.items():
+        contact_data[jid] = {
+            "titulo": j.get("titulo", ""),
+            "empresa": j.get("empresa", ""),
+            "email": j.get("email_contacto", ""),
+            "asunto": j.get("asunto_sugerido", ""),
+            "mensaje": j.get("mensaje_sugerido", ""),
+            "url": j.get("url", "#"),
+        }
+    contact_json = json.dumps(contact_data, ensure_ascii=False)
 
-        rows += (
-            f'<tr class="row-{badge_cls}" data-id="{job_id}">'
-            f'<td><a href="{url}" target="_blank" class="job-link">{titulo}</a>'
-            f'<div class="keywords">{keywords}</div></td>'
-            f'<td><strong>{empresa}</strong></td>'
-            f'<td class="lugar">{lugar}</td>'
-            f'<td><span class="plat plat-{plataforma.lower()}">{plataforma}</span></td>'
-            f'<td><div class="score-bar"><div class="score-fill" style="width:{score}%;background:{score_color}"></div><span>{score}%</span></div></td>'
-            f'<td>{badge_html}</td>'
-            f'<td class="fecha">{fecha}</td>'
-            f'<td><div class="actions">'
-            f'<button class="btn-review" onclick="abrirModal(\'{job_id}\')">👁 Revisar</button>'
-            + send_btn +
-            '</div></td></tr>\n'
-        )
+    now = datetime.now().strftime("%d/%m/%Y %H:%M")
 
-    jobs_json = json.dumps(jobs, ensure_ascii=False)
     html = f"""<!DOCTYPE html>
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Job Tracker — Lucas Sosa</title>
   <style>
     :root {{
-      --bg: #0f172a; --surface: #1e293b; --surface2: #263548;
-      --accent: #3b82f6; --accent2: #22c55e; --text: #e2e8f0;
-      --muted: #94a3b8; --border: #334155;
-      --new: #3b82f6; --sent: #22c55e; --interview: #f59e0b;
-      --rejected: #ef4444; --reviewed: #8b5cf6;
+      --bg: #0f172a; --surface: #1e293b; --surface2: #263347;
+      --border: #334155; --text: #e2e8f0; --muted: #94a3b8;
+      --accent: #3b82f6; --green: #22c55e; --yellow: #f59e0b;
+      --red: #ef4444; --radius: 12px;
     }}
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
-    body {{ background: var(--bg); color: var(--text); font-family: 'Segoe UI', system-ui, sans-serif; min-height: 100vh; }}
+    body {{ font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }}
+    a {{ color: inherit; text-decoration: none; }}
 
-    header {{ background: var(--surface); border-bottom: 1px solid var(--border); padding: 1.2rem 2rem; display: flex; align-items: center; gap: 1rem; }}
-    header h1 {{ font-size: 1.4rem; font-weight: 700; }}
-    header .update {{ margin-left: auto; color: var(--muted); font-size: 0.85rem; }}
+    /* ── Header ── */
+    .header {{ background: var(--surface); border-bottom: 1px solid var(--border); padding: 16px 20px; position: sticky; top: 0; z-index: 100; }}
+    .header-row {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }}
+    .header h1 {{ font-size: 1.1rem; font-weight: 700; color: var(--accent); }}
+    .header .sub {{ font-size: 0.75rem; color: var(--muted); }}
+    .stats-row {{ display: flex; gap: 16px; flex-wrap: wrap; margin-top: 10px; }}
+    .stat {{ background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 6px 14px; font-size: 0.8rem; }}
+    .stat span {{ font-weight: 700; color: var(--accent); }}
 
-    .stats {{ display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; padding: 1.5rem 2rem; }}
-    .stat {{ background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 1.2rem; text-align: center; }}
-    .stat-num {{ font-size: 2.2rem; font-weight: 800; color: var(--accent); }}
-    .stat-label {{ color: var(--muted); font-size: 0.85rem; margin-top: 0.3rem; }}
-
-    .filters {{ padding: 0 2rem 1rem; display: flex; gap: 0.7rem; flex-wrap: wrap; align-items: center; }}
-    .filter-btn {{ background: var(--surface); border: 1px solid var(--border); color: var(--text); padding: 0.4rem 1rem; border-radius: 20px; cursor: pointer; font-size: 0.85rem; transition: all 0.2s; }}
-    .filter-btn:hover, .filter-btn.active {{ background: var(--accent); border-color: var(--accent); }}
-    .search-box {{ margin-left: auto; background: var(--surface); border: 1px solid var(--border); color: var(--text); padding: 0.4rem 1rem; border-radius: 20px; font-size: 0.85rem; width: 220px; }}
-
-    .table-wrap {{ padding: 0 2rem 2rem; overflow-x: auto; }}
-    table {{ width: 100%; border-collapse: collapse; }}
-    th {{ background: var(--surface2); color: var(--muted); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.08em; padding: 0.8rem 1rem; text-align: left; border-bottom: 1px solid var(--border); position: sticky; top: 0; }}
-    td {{ padding: 0.9rem 1rem; border-bottom: 1px solid var(--border); vertical-align: middle; font-size: 0.9rem; }}
-    tr:hover td {{ background: var(--surface2); }}
-
-    .job-link {{ color: var(--text); font-weight: 600; text-decoration: none; }}
-    .job-link:hover {{ color: var(--accent); }}
-    .keywords {{ color: var(--muted); font-size: 0.75rem; margin-top: 0.3rem; }}
-    .lugar {{ color: var(--muted); font-size: 0.85rem; }}
-    .fecha {{ color: var(--muted); font-size: 0.8rem; white-space: nowrap; }}
-
-    .plat {{ display: inline-block; padding: 0.2rem 0.6rem; border-radius: 10px; font-size: 0.75rem; font-weight: 600; }}
-    .plat-linkedin {{ background: #0a66c220; color: #0a66c2; border: 1px solid #0a66c240; }}
-    .plat-computrabajo {{ background: #e5533620; color: #e55336; border: 1px solid #e5533640; }}
-    .plat-bumeran {{ background: #ff6b3520; color: #ff6b35; border: 1px solid #ff6b3540; }}
-    .plat-zonajobs {{ background: #00897b20; color: #00897b; border: 1px solid #00897b40; }}
-    .plat-indeed {{ background: #2164f320; color: #2164f3; border: 1px solid #2164f340; }}
-
-    .score-bar {{ display: flex; align-items: center; gap: 0.5rem; }}
-    .score-fill {{ height: 6px; border-radius: 3px; min-width: 4px; transition: width 0.3s; }}
-    .score-bar span {{ font-size: 0.8rem; color: var(--muted); white-space: nowrap; }}
-
-    .badge {{ display: inline-block; padding: 0.25rem 0.7rem; border-radius: 20px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; }}
-    .badge.new {{ background: #3b82f620; color: #3b82f6; border: 1px solid #3b82f640; }}
-    .badge.reviewed {{ background: #8b5cf620; color: #8b5cf6; border: 1px solid #8b5cf640; }}
-    .badge.sent {{ background: #22c55e20; color: #22c55e; border: 1px solid #22c55e40; }}
-    .badge.rejected {{ background: #ef444420; color: #ef4444; border: 1px solid #ef444440; }}
-    .badge.interview {{ background: #f59e0b20; color: #f59e0b; border: 1px solid #f59e0b40; }}
-
-    .actions {{ display: flex; gap: 0.5rem; }}
-    .btn-review, .btn-send {{
-      padding: 0.35rem 0.8rem; border-radius: 8px; cursor: pointer;
-      font-size: 0.8rem; font-weight: 600; border: none; transition: all 0.2s;
+    /* ── Controls ── */
+    .controls {{ padding: 14px 20px; display: flex; gap: 10px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--border); background: var(--surface); }}
+    .search-wrap {{ position: relative; flex: 1; min-width: 200px; }}
+    .search-wrap input {{
+      width: 100%; padding: 8px 12px 8px 36px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); font-size: 0.85rem;
+      outline: none;
     }}
-    .btn-review {{ background: #8b5cf620; color: #8b5cf6; border: 1px solid #8b5cf640; }}
-    .btn-review:hover {{ background: #8b5cf6; color: white; }}
-    .btn-send {{ background: #22c55e20; color: #22c55e; border: 1px solid #22c55e40; }}
-    .btn-send:hover {{ background: #22c55e; color: white; }}
-    .btn-send:disabled {{ opacity: 0.4; cursor: not-allowed; }}
-
-    .row-sent td {{ opacity: 0.7; }}
-    .row-rejected td {{ opacity: 0.5; }}
-
-    /* Modal */
-    .modal-overlay {{ display: none; position: fixed; inset: 0; background: #00000090; z-index: 100; align-items: center; justify-content: center; }}
-    .modal-overlay.open {{ display: flex; }}
-    .modal {{ background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 2rem; max-width: 680px; width: 95%; max-height: 85vh; overflow-y: auto; }}
-    .modal h2 {{ font-size: 1.1rem; margin-bottom: 0.5rem; }}
-    .modal .empresa {{ color: var(--muted); font-size: 0.9rem; margin-bottom: 1.2rem; }}
-    .modal textarea {{
-      width: 100%; background: var(--bg); border: 1px solid var(--border);
-      color: var(--text); border-radius: 10px; padding: 1rem;
-      font-size: 0.88rem; resize: vertical; min-height: 220px; font-family: inherit;
+    .search-wrap::before {{ content: "🔍"; position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 0.85rem; }}
+    .sort-select {{
+      padding: 8px 12px; background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); font-size: 0.85rem; cursor: pointer; outline: none;
     }}
-    .modal .cv-selector {{ margin: 1rem 0; }}
-    .modal .cv-selector label {{ font-size: 0.85rem; color: var(--muted); margin-bottom: 0.4rem; display: block; }}
-    .modal .cv-selector select {{
-      background: var(--bg); border: 1px solid var(--border); color: var(--text);
-      padding: 0.5rem; border-radius: 8px; width: 100%; font-size: 0.88rem;
+    .area-filters {{ display: flex; gap: 6px; flex-wrap: wrap; }}
+    .filter-btn {{
+      padding: 5px 12px; border-radius: 20px; border: 1px solid var(--border);
+      background: var(--surface2); color: var(--muted); font-size: 0.78rem; cursor: pointer;
+      transition: all 0.15s;
     }}
-    .modal .modal-actions {{ display: flex; gap: 0.8rem; margin-top: 1.2rem; justify-content: flex-end; }}
-    .btn-cancel {{ background: var(--surface2); color: var(--muted); border: 1px solid var(--border); padding: 0.6rem 1.4rem; border-radius: 10px; cursor: pointer; font-size: 0.9rem; }}
-    .btn-confirm {{ background: var(--accent2); color: white; border: none; padding: 0.6rem 1.6rem; border-radius: 10px; cursor: pointer; font-weight: 700; font-size: 0.9rem; }}
-    .btn-confirm:hover {{ opacity: 0.9; }}
+    .filter-btn.active {{ border-color: var(--accent); color: var(--accent); background: rgba(59,130,246,0.1); }}
+    .count-badge {{ background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font-size: 0.8rem; color: var(--muted); white-space: nowrap; }}
 
-    .toast {{ position: fixed; bottom: 2rem; right: 2rem; background: var(--accent2); color: white; padding: 1rem 1.5rem; border-radius: 12px; font-weight: 600; transform: translateY(100px); opacity: 0; transition: all 0.4s; z-index: 200; }}
-    .toast.show {{ transform: translateY(0); opacity: 1; }}
+    /* ── Cards grid ── */
+    .grid {{ display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; padding: 20px; }}
+    .card {{
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 16px; display: flex; flex-direction: column; gap: 8px;
+      transition: border-color 0.15s, transform 0.15s;
+    }}
+    .card:hover {{ border-color: var(--accent); transform: translateY(-2px); }}
+    .card.hidden {{ display: none; }}
 
-    @media (max-width: 700px) {{
-      .stats {{ grid-template-columns: repeat(2,1fr); }}
-      .table-wrap {{ padding: 0 0.8rem 2rem; }}
-      header {{ padding: 1rem; }}
-      .filters {{ padding: 0 0.8rem 1rem; }}
+    .card-top {{ display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }}
+    .area-pill {{ font-size: 0.7rem; font-weight: 600; color: #fff; padding: 2px 10px; border-radius: 20px; }}
+    .plat-pill {{ font-size: 0.7rem; padding: 2px 8px; border-radius: 20px; background: var(--surface2); border: 1px solid var(--border); color: var(--muted); }}
+    .plat-linkedin {{ border-color: #0a66c2; color: #0a66c2; }}
+    .plat-computrabajo {{ border-color: #e94c1f; color: #e94c1f; }}
+    .plat-bumeran {{ border-color: #ff6900; color: #ff6900; }}
+    .plat-zonajobs {{ border-color: #00a86b; color: #00a86b; }}
+    .plat-indeed {{ border-color: #2557a7; color: #2557a7; }}
+    .plat-linkedin-post {{ border-color: #0a66c2; color: #0a66c2; font-style: italic; }}
+
+    .estado-badge {{ font-size: 0.65rem; padding: 2px 8px; border-radius: 20px; margin-left: auto; }}
+    .estado-nuevo {{ background: rgba(59,130,246,0.15); color: var(--accent); }}
+    .estado-revisado {{ background: rgba(148,163,184,0.15); color: var(--muted); }}
+    .estado-aplicado {{ background: rgba(34,197,94,0.15); color: var(--green); }}
+    .estado-entrevista {{ background: rgba(245,158,11,0.15); color: var(--yellow); }}
+    .estado-rechazado {{ background: rgba(239,68,68,0.15); color: var(--red); }}
+
+    .card-titulo {{ font-size: 0.95rem; font-weight: 600; line-height: 1.3; }}
+    .card-titulo a:hover {{ color: var(--accent); }}
+    .card-empresa {{ font-size: 0.82rem; color: var(--muted); }}
+    .card-meta {{ display: flex; gap: 12px; font-size: 0.78rem; color: var(--muted); flex-wrap: wrap; }}
+
+    .score-row {{ display: flex; align-items: center; gap: 8px; }}
+    .score-bar-wrap {{ flex: 1; height: 5px; background: var(--surface2); border-radius: 3px; overflow: hidden; }}
+    .score-bar-fill {{ height: 100%; border-radius: 3px; transition: width 0.3s; }}
+    .score-label {{ font-size: 0.75rem; font-weight: 600; white-space: nowrap; }}
+
+    .kw-tags {{ font-size: 0.72rem; color: var(--muted); line-height: 1.4; }}
+
+    .card-actions {{ display: flex; gap: 8px; margin-top: 4px; flex-wrap: wrap; }}
+    .btn-ver, .btn-contact {{
+      flex: 1; min-width: 110px; padding: 7px 10px; border-radius: 8px; font-size: 0.8rem;
+      cursor: pointer; text-align: center; border: none; font-family: inherit;
+      transition: opacity 0.15s;
+    }}
+    .btn-ver {{ background: var(--surface2); border: 1px solid var(--border); color: var(--text); }}
+    .btn-contact {{ background: rgba(59,130,246,0.2); border: 1px solid var(--accent); color: var(--accent); }}
+    .btn-ver:hover, .btn-contact:hover {{ opacity: 0.8; }}
+
+    /* ── Empty state ── */
+    .empty {{ text-align: center; padding: 60px 20px; color: var(--muted); display: none; }}
+    .empty.show {{ display: block; }}
+
+    /* ── Modal de contacto ── */
+    .overlay {{
+      display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7);
+      z-index: 200; align-items: center; justify-content: center; padding: 16px;
+    }}
+    .overlay.show {{ display: flex; }}
+    .modal {{
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      max-width: 560px; width: 100%; max-height: 90vh; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 0;
+    }}
+    .modal-header {{
+      padding: 16px 20px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center;
+    }}
+    .modal-header h2 {{ font-size: 1rem; }}
+    .btn-close {{ background: none; border: none; color: var(--muted); font-size: 1.3rem; cursor: pointer; padding: 2px 8px; }}
+    .modal-body {{ padding: 20px; display: flex; flex-direction: column; gap: 14px; }}
+    .field-label {{ font-size: 0.75rem; color: var(--muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: .5px; }}
+    .copy-row {{
+      display: flex; align-items: center; gap: 8px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px;
+    }}
+    .copy-row .copy-text {{ flex: 1; font-size: 0.85rem; word-break: break-all; }}
+    .btn-copy {{
+      background: var(--surface); border: 1px solid var(--border); color: var(--muted);
+      border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 0.75rem;
+      white-space: nowrap; flex-shrink: 0;
+    }}
+    .btn-copy:hover {{ color: var(--text); }}
+    .modal-textarea {{
+      width: 100%; min-height: 180px; padding: 10px 12px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; color: var(--text); font-size: 0.82rem;
+      font-family: inherit; resize: vertical; line-height: 1.5; outline: none;
+    }}
+    .modal-actions {{ display: flex; gap: 8px; padding: 0 20px 20px; flex-wrap: wrap; }}
+    .btn-gmail {{
+      flex: 1; padding: 10px; background: rgba(234,67,53,0.15); border: 1px solid #ea4335;
+      color: #ea4335; border-radius: 8px; font-size: 0.85rem; cursor: pointer;
+      text-align: center; font-family: inherit;
+    }}
+    .btn-primary {{
+      flex: 1; padding: 10px; background: rgba(59,130,246,0.2); border: 1px solid var(--accent);
+      color: var(--accent); border-radius: 8px; font-size: 0.85rem; cursor: pointer;
+      text-align: center; font-family: inherit;
+    }}
+    .no-email-msg {{ padding: 12px; background: var(--surface2); border-radius: 8px; font-size: 0.85rem; color: var(--muted); }}
+
+    /* ── Toast ── */
+    .toast {{
+      position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(100px);
+      background: #22c55e; color: #fff; padding: 10px 20px; border-radius: 8px;
+      font-size: 0.85rem; z-index: 999; transition: transform 0.3s; pointer-events: none;
+    }}
+    .toast.show {{ transform: translateX(-50%) translateY(0); }}
+
+    /* ── Responsive ── */
+    @media (max-width: 600px) {{
+      .grid {{ grid-template-columns: 1fr; padding: 12px; }}
+      .header {{ padding: 12px; }}
+      .controls {{ padding: 10px 12px; }}
     }}
   </style>
 </head>
 <body>
 
-<header>
-  <div>
-    <h1>🎯 Job Tracker — Lucas Gabriel Sosa</h1>
-    <div style="color:var(--muted);font-size:0.8rem">Ing. Industrial · UTN FRLP · Berazategui</div>
+<div class="header">
+  <div class="header-row">
+    <div>
+      <h1>📋 Job Tracker</h1>
+      <div class="sub">Lucas Gabriel Sosa · Ing. Industrial UTN FRLP · Actualizado: {now}</div>
+    </div>
   </div>
-  <div class="update">Última actualización: {datetime.now().strftime('%d/%m/%Y %H:%M')}</div>
-  <button onclick="abrirConfig()" title="Configurar token" style="background:none;border:1px solid var(--border);color:var(--muted);padding:0.4rem 0.8rem;border-radius:8px;cursor:pointer;font-size:1rem;margin-left:1rem;">⚙️</button>
-</header>
+  <div class="stats-row">
+    <div class="stat">Total <span>{total}</span></div>
+    <div class="stat">Nuevos <span>{nuevos}</span></div>
+    <div class="stat">Aplicados <span>{aplicados}</span></div>
+    <div class="stat">ATS prom. <span>{score_avg}%</span></div>
+  </div>
+</div>
 
-<!-- Modal de configuración -->
-<div class="modal-overlay" id="modal-config">
-  <div class="modal" style="max-width:560px">
-    <h2>⚙️ Configuración</h2>
+<div class="controls">
+  <div class="search-wrap">
+    <input type="text" id="search" placeholder="Buscar puesto, empresa, keywords..." oninput="filtrar()">
+  </div>
+  <select class="sort-select" id="sort-select" onchange="ordenar()">
+    <option value="fecha">Más recientes</option>
+    <option value="km">Más cercanos</option>
+    <option value="score">Mayor ATS</option>
+  </select>
+  <div class="area-filters">
+    <button class="filter-btn active" data-area="Todas" onclick="setArea(this)">Todas</button>
+    <button class="filter-btn" data-area="Manufactura" onclick="setArea(this)">Manufactura</button>
+    <button class="filter-btn" data-area="Logística" onclick="setArea(this)">Logística</button>
+    <button class="filter-btn" data-area="Compras" onclick="setArea(this)">Compras</button>
+    <button class="filter-btn" data-area="Proyectos" onclick="setArea(this)">Proyectos</button>
+    <button class="filter-btn" data-area="Energía" onclick="setArea(this)">Energía</button>
+    <button class="filter-btn" data-area="General" onclick="setArea(this)">General</button>
+  </div>
+  <span class="count-badge" id="count-badge">{total} ofertas</span>
+</div>
 
-    <label style="font-size:0.85rem;color:var(--muted);display:block;margin:1rem 0 0.4rem">GitHub Token (PAT) — necesario para enviar CVs:</label>
-    <input id="input-token" type="password" placeholder="ghp_..." style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:0.6rem 1rem;border-radius:8px;font-size:0.88rem;font-family:monospace;">
+<div class="grid" id="grid">
+{cards_html}
+</div>
+<div class="empty" id="empty">🔍 No hay resultados para esta búsqueda.</div>
 
-    <label style="font-size:0.85rem;color:var(--muted);display:block;margin:1.2rem 0 0.4rem">Mensaje base (se usa como plantilla en todas las postulaciones — podés modificarlo por puesto):</label>
-    <textarea id="input-template" rows="8" placeholder="Escribí tu mensaje de presentación general acá..." style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:0.8rem 1rem;font-size:0.85rem;font-family:inherit;resize:vertical;"></textarea>
-
-    <div class="modal-actions" style="margin-top:1.2rem">
-      <button class="btn-cancel" onclick="cerrarConfig()">Cancelar</button>
-      <button class="btn-confirm" onclick="guardarConfig()">💾 Guardar</button>
+<!-- Modal de contacto -->
+<div class="overlay" id="overlay" onclick="cerrarModal(event)">
+  <div class="modal" id="modal">
+    <div class="modal-header">
+      <h2 id="modal-titulo">Contacto</h2>
+      <button class="btn-close" onclick="cerrarModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="modal-email-section">
+        <div class="field-label">📧 Email de contacto</div>
+        <div class="copy-row">
+          <span class="copy-text" id="modal-email-val"></span>
+          <button class="btn-copy" onclick="copiar('modal-email-val')">Copiar</button>
+        </div>
+        <div style="margin-top:12px">
+          <div class="field-label">📋 Asunto sugerido</div>
+          <div class="copy-row">
+            <span class="copy-text" id="modal-asunto-val"></span>
+            <button class="btn-copy" onclick="copiar('modal-asunto-val')">Copiar</button>
+          </div>
+        </div>
+        <div style="margin-top:12px">
+          <div class="field-label">✏️ Mensaje (editable)</div>
+          <textarea class="modal-textarea" id="modal-mensaje-val"></textarea>
+        </div>
+      </div>
+      <div id="modal-nomail-section" style="display:none">
+        <div class="no-email-msg">Esta oferta no tiene email publicado. Aplicá directamente desde el portal.</div>
+      </div>
+    </div>
+    <div class="modal-actions" id="modal-actions">
+      <button class="btn-gmail" id="btn-gmail" onclick="abrirGmail()">📨 Abrir Gmail</button>
+      <button class="btn-primary" onclick="copiarMensaje()">📋 Copiar mensaje</button>
+      <a class="btn-primary" id="btn-oferta" href="#" target="_blank" rel="noopener">🔗 Ver oferta</a>
     </div>
   </div>
 </div>
 
-<div class="stats">
-  <div class="stat"><div class="stat-num">{stats["total"]}</div><div class="stat-label">Ofertas encontradas</div></div>
-  <div class="stat"><div class="stat-num" style="color:#3b82f6">{stats["nuevos"]}</div><div class="stat-label">Nuevas hoy</div></div>
-  <div class="stat"><div class="stat-num" style="color:#22c55e">{stats["enviados"]}</div><div class="stat-label">CVs enviados</div></div>
-  <div class="stat"><div class="stat-num" style="color:#f59e0b">{stats["entrevistas"]}</div><div class="stat-label">Entrevistas</div></div>
-</div>
-
-<div class="filters">
-  <button class="filter-btn active" onclick="filtrar('all',this)">Todos</button>
-  <button class="filter-btn" onclick="filtrar('nuevo',this)">🔵 Nuevos</button>
-  <button class="filter-btn" onclick="filtrar('revisado',this)">👁 Revisados</button>
-  <button class="filter-btn" onclick="filtrar('enviado',this)">✅ Enviados</button>
-  <button class="filter-btn" onclick="filtrar('entrevista',this)">🎯 Entrevista</button>
-  <input class="search-box" type="text" placeholder="🔍 Buscar empresa, rol..." oninput="buscar(this.value)">
-</div>
-
-<div class="table-wrap">
-<table id="jobs-table">
-  <thead>
-    <tr>
-      <th>Puesto</th>
-      <th>Empresa</th>
-      <th>Lugar</th>
-      <th>Plataforma</th>
-      <th style="min-width:100px">Match ATS</th>
-      <th>Estado</th>
-      <th>Fecha</th>
-      <th>Acciones</th>
-    </tr>
-  </thead>
-  <tbody id="jobs-body">
-    {rows if rows else '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:3rem">No hay ofertas aún. El sistema buscará automáticamente a las 8am.</td></tr>'}
-  </tbody>
-</table>
-</div>
-
-<!-- Modal de revisión -->
-<div class="modal-overlay" id="modal">
-  <div class="modal">
-    <h2 id="modal-titulo">Revisión antes de enviar</h2>
-    <div class="empresa" id="modal-empresa"></div>
-    <label style="font-size:0.85rem;color:var(--muted)">Texto del email (podés editarlo):</label>
-    <textarea id="modal-body" style="margin-top:0.4rem"></textarea>
-    <div class="cv-selector">
-      <label>CV a adjuntar:</label>
-      <select id="modal-cv">
-        <option value="area_manufactura">Manufactura / Producción / Calidad</option>
-        <option value="area_logistica">Logística / Supply Chain / Almacén</option>
-        <option value="area_compras">Compras / Procurement / Proveedores</option>
-        <option value="area_proyectos">Proyectos / Datos / Control de Gestión</option>
-        <option value="area_energia">Energía / Petróleo / Operaciones</option>
-        <option value="area_general">General (otros puestos)</option>
-      </select>
-    </div>
-    <div class="modal-actions">
-      <button class="btn-cancel" onclick="cerrarModal()">Cancelar</button>
-      <button class="btn-confirm" onclick="confirmarEnvio()">📤 Confirmar y enviar</button>
-    </div>
-  </div>
-</div>
-
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast">✅ Copiado</div>
 
 <script>
-// Datos de las ofertas embebidos
-const JOBS_DATA = {jobs_json};
+const CONTACT = {contact_json};
+let currentArea = "Todas";
+let currentJob = null;
 
-// Configuración GitHub (el token se lee de localStorage)
-const GITHUB_OWNER = 'lucasgabrielsosa167-oss';
-const GITHUB_REPO  = 'job-tracker';
-
-let currentJobId = null;
-
-function filtrar(estado, btn) {{
-  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  document.querySelectorAll('#jobs-body tr').forEach(tr => {{
-    if (estado === 'all') {{ tr.style.display = ''; return; }}
-    tr.style.display = tr.classList.contains('row-' + estado) ? '' : 'none';
+/* ── Filtros y orden ── */
+function filtrar() {{
+  const q = document.getElementById("search").value.toLowerCase();
+  const cards = document.querySelectorAll(".card");
+  let visible = 0;
+  cards.forEach(c => {{
+    const text = c.textContent.toLowerCase();
+    const area = c.dataset.area;
+    const areaOk = currentArea === "Todas" || area === currentArea;
+    const textOk = !q || text.includes(q);
+    if (areaOk && textOk) {{ c.classList.remove("hidden"); visible++; }}
+    else {{ c.classList.add("hidden"); }}
   }});
+  document.getElementById("count-badge").textContent = visible + " ofertas";
+  document.getElementById("empty").classList.toggle("show", visible === 0);
 }}
 
-function buscar(q) {{
-  q = q.toLowerCase();
-  document.querySelectorAll('#jobs-body tr').forEach(tr => {{
-    tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
+function setArea(btn) {{
+  document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  currentArea = btn.dataset.area;
+  filtrar();
+}}
+
+function ordenar() {{
+  const by = document.getElementById("sort-select").value;
+  const grid = document.getElementById("grid");
+  const cards = Array.from(grid.querySelectorAll(".card"));
+  cards.sort((a, b) => {{
+    if (by === "fecha") return (b.dataset.fecha || "").localeCompare(a.dataset.fecha || "");
+    if (by === "km")    return parseFloat(a.dataset.km || 999) - parseFloat(b.dataset.km || 999);
+    if (by === "score") return parseFloat(b.dataset.score || 0) - parseFloat(a.dataset.score || 0);
+    return 0;
   }});
+  cards.forEach(c => grid.appendChild(c));
+  filtrar();
 }}
 
-function abrirModal(id) {{
-  const job = JOBS_DATA[id] || {{}};
-  const analisis = job.analisis || {{}};
-  currentJobId = id;
-  document.getElementById('modal-titulo').textContent = job.titulo || '';
-  document.getElementById('modal-empresa').textContent = job.empresa || '';
+/* ── Modal de contacto ── */
+function abrirContacto(id) {{
+  const d = CONTACT[id];
+  if (!d) return;
+  currentJob = d;
 
-  // Usar intro generada, si no el template base del usuario, si no vacío
-  const intro = analisis.intro_email || localStorage.getItem('base_template') || '';
-  document.getElementById('modal-body').value = intro;
+  document.getElementById("modal-titulo").textContent = d.titulo + " — " + d.empresa;
+  document.getElementById("btn-oferta").href = d.url;
 
-  const cv = analisis.cv || '';
-  const sel = document.getElementById('modal-cv');
-  for (let i = 0; i < sel.options.length; i++) {{
-    if (sel.options[i].value === cv) {{ sel.selectedIndex = i; break; }}
-  }}
-  document.getElementById('modal').classList.add('open');
-}}
+  const hasEmail = d.email && d.email.trim() !== "";
+  document.getElementById("modal-email-section").style.display = hasEmail ? "" : "none";
+  document.getElementById("modal-nomail-section").style.display = hasEmail ? "none" : "";
+  document.getElementById("modal-actions").style.display = "";
 
-function cerrarModal() {{
-  document.getElementById('modal').classList.remove('open');
-  currentJobId = null;
-}}
-
-function confirmarEnvio() {{
-  const job = JOBS_DATA[currentJobId] || {{}};
-  const body = document.getElementById('modal-body').value;
-  const cv   = document.getElementById('modal-cv').value;
-  const ghToken = localStorage.getItem('gh_token') || '';
-
-  // Guardar en localStorage
-  const apps = JSON.parse(localStorage.getItem('applications') || '{{}}');
-  apps[currentJobId] = {{ estado: 'enviado', cv, fecha: new Date().toISOString() }};
-  localStorage.setItem('applications', JSON.stringify(apps));
-
-  // Actualizar fila visualmente
-  const row = document.querySelector(`tr[data-id="${{currentJobId}}"]`);
-  if (row) {{
-    row.querySelector('.badge').className = 'badge sent';
-    row.querySelector('.badge').textContent = '✅ Enviado';
-    row.classList.remove('row-nuevo','row-revisado');
-    row.classList.add('row-sent');
-    const sendBtn = row.querySelector('.btn-send');
-    if (sendBtn) sendBtn.disabled = true;
-  }}
-
-  cerrarModal();
-  mostrarToast('📤 Enviando CV...');
-
-  if (ghToken) {{
-    fetch(`https://api.github.com/repos/${{GITHUB_OWNER}}/${{GITHUB_REPO}}/actions/workflows/send_application.yml/dispatches`, {{
-      method: 'POST',
-      headers: {{
-        'Authorization': `token ${{ghToken}}`,
-        'Content-Type': 'application/json',
-      }},
-      body: JSON.stringify({{
-        ref: 'main',
-        inputs: {{
-          job_id: currentJobId,
-          email_body: body,
-          cv_folder: cv,
-          job_titulo: job.titulo || '',
-          job_empresa: job.empresa || '',
-          email_destino: job.email_contacto || '',
-        }}
-      }}),
-    }}).then(r => {{
-      if (r.ok) mostrarToast('✅ CV enviado con éxito!');
-      else mostrarToast('⚠ Revisá tu token de GitHub.');
-    }}).catch(() => mostrarToast('⚠ Error de red.'));
+  if (hasEmail) {{
+    document.getElementById("modal-email-val").textContent = d.email;
+    document.getElementById("modal-asunto-val").textContent = d.asunto;
+    document.getElementById("modal-mensaje-val").value = d.mensaje;
+    document.getElementById("btn-gmail").style.display = "";
   }} else {{
-    mostrarToast('⚠ Configurá tu GitHub token primero.');
+    document.getElementById("btn-gmail").style.display = "none";
+  }}
+
+  document.getElementById("overlay").classList.add("show");
+}}
+
+function cerrarModal(e) {{
+  if (!e || e.target === document.getElementById("overlay")) {{
+    document.getElementById("overlay").classList.remove("show");
+    currentJob = null;
   }}
 }}
 
-function abrirConfig() {{
-  document.getElementById('input-token').value    = localStorage.getItem('gh_token') || '';
-  document.getElementById('input-template').value = localStorage.getItem('base_template') || '';
-  document.getElementById('modal-config').classList.add('open');
+function abrirGmail() {{
+  if (!currentJob) return;
+  const to = encodeURIComponent(currentJob.email);
+  const sub = encodeURIComponent(currentJob.asunto);
+  const body = encodeURIComponent(document.getElementById("modal-mensaje-val").value);
+  window.open(`https://mail.google.com/mail/?view=cm&to=${{to}}&su=${{sub}}&body=${{body}}`, "_blank");
 }}
 
-function cerrarConfig() {{
-  document.getElementById('modal-config').classList.remove('open');
+/* ── Helpers ── */
+function copiar(id) {{
+  const el = document.getElementById(id);
+  navigator.clipboard.writeText(el.textContent).then(() => mostrarToast());
 }}
 
-function guardarConfig() {{
-  const tok = document.getElementById('input-token').value.trim();
-  const tpl = document.getElementById('input-template').value.trim();
-  if (tok) localStorage.setItem('gh_token', tok);
-  else localStorage.removeItem('gh_token');
-  if (tpl) localStorage.setItem('base_template', tpl);
-  else localStorage.removeItem('base_template');
-  mostrarToast('✅ Configuración guardada');
-  cerrarConfig();
+function copiarMensaje() {{
+  const el = document.getElementById("modal-mensaje-val");
+  if (!el) return;
+  navigator.clipboard.writeText(el.value).then(() => mostrarToast());
 }}
 
-// alias por compatibilidad
-function guardarToken() {{ guardarConfig(); }}
-
-function mostrarToast(msg) {{
-  const t = document.getElementById('toast');
-  t.textContent = msg;
-  t.classList.add('show');
-  setTimeout(() => t.classList.remove('show'), 4000);
+function mostrarToast() {{
+  const t = document.getElementById("toast");
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 1800);
 }}
 
-// Restaurar estados desde localStorage
-document.addEventListener('DOMContentLoaded', () => {{
-  const apps = JSON.parse(localStorage.getItem('applications') || '{{}}');
-  Object.entries(apps).forEach(([id, app]) => {{
-    const row = document.querySelector(`tr[data-id="${{id}}"]`);
-    if (row && app.estado === 'enviado') {{
-      row.querySelector('.badge').className = 'badge sent';
-      row.querySelector('.badge').textContent = '✅ Enviado';
-    }}
-  }});
-}});
-
-// Cerrar modal con Escape
-document.addEventListener('keydown', e => {{ if (e.key === 'Escape') cerrarModal(); }});
-document.getElementById('modal').addEventListener('click', e => {{
-  if (e.target === document.getElementById('modal')) cerrarModal();
-}});
+/* Keyboard: Escape cierra modal */
+document.addEventListener("keydown", e => {{ if (e.key === "Escape") cerrarModal(); }});
 </script>
 </body>
 </html>"""
 
-    out_path = DOCS_DIR / "index.html"
-    out_path.write_text(html, encoding="utf-8")
-    print(f"Dashboard escrito en {out_path}")
+    (DOCS_DIR / "index.html").write_text(html, encoding="utf-8")
