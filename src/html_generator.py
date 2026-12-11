@@ -195,14 +195,18 @@ def generar_dashboard(jobs: dict, apps: dict):
 
 <!-- Modal de configuración -->
 <div class="modal-overlay" id="modal-config">
-  <div class="modal" style="max-width:480px">
+  <div class="modal" style="max-width:560px">
     <h2>⚙️ Configuración</h2>
-    <p style="color:var(--muted);font-size:0.85rem;margin:0.8rem 0 1.2rem">El token de GitHub permite enviar CVs desde este panel. Se guarda solo en tu dispositivo.</p>
-    <label style="font-size:0.85rem;color:var(--muted);display:block;margin-bottom:0.4rem">GitHub Token (PAT):</label>
+
+    <label style="font-size:0.85rem;color:var(--muted);display:block;margin:1rem 0 0.4rem">GitHub Token (PAT) — necesario para enviar CVs:</label>
     <input id="input-token" type="password" placeholder="ghp_..." style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:0.6rem 1rem;border-radius:8px;font-size:0.88rem;font-family:monospace;">
+
+    <label style="font-size:0.85rem;color:var(--muted);display:block;margin:1.2rem 0 0.4rem">Mensaje base (se usa como plantilla en todas las postulaciones — podés modificarlo por puesto):</label>
+    <textarea id="input-template" rows="8" placeholder="Escribí tu mensaje de presentación general acá..." style="width:100%;background:var(--bg);border:1px solid var(--border);color:var(--text);border-radius:8px;padding:0.8rem 1rem;font-size:0.85rem;font-family:inherit;resize:vertical;"></textarea>
+
     <div class="modal-actions" style="margin-top:1.2rem">
       <button class="btn-cancel" onclick="cerrarConfig()">Cancelar</button>
-      <button class="btn-confirm" onclick="guardarToken()">💾 Guardar</button>
+      <button class="btn-confirm" onclick="guardarConfig()">💾 Guardar</button>
     </div>
   </div>
 </div>
@@ -310,7 +314,11 @@ function abrirModal(id) {{
   currentJobId = id;
   document.getElementById('modal-titulo').textContent = job.titulo || '';
   document.getElementById('modal-empresa').textContent = job.empresa || '';
-  document.getElementById('modal-body').value = analisis.intro_email || '';
+
+  // Usar intro generada, si no el template base del usuario, si no vacío
+  const intro = analisis.intro_email || localStorage.getItem('base_template') || '';
+  document.getElementById('modal-body').value = intro;
+
   const cv = analisis.cv || '';
   const sel = document.getElementById('modal-cv');
   for (let i = 0; i < sel.options.length; i++) {{
@@ -377,8 +385,8 @@ function confirmarEnvio() {{
 }}
 
 function abrirConfig() {{
-  const t = localStorage.getItem('gh_token') || '';
-  document.getElementById('input-token').value = t;
+  document.getElementById('input-token').value    = localStorage.getItem('gh_token') || '';
+  document.getElementById('input-template').value = localStorage.getItem('base_template') || '';
   document.getElementById('modal-config').classList.add('open');
 }}
 
@@ -386,17 +394,19 @@ function cerrarConfig() {{
   document.getElementById('modal-config').classList.remove('open');
 }}
 
-function guardarToken() {{
-  const t = document.getElementById('input-token').value.trim();
-  if (t) {{
-    localStorage.setItem('gh_token', t);
-    mostrarToast('✅ Token guardado');
-  }} else {{
-    localStorage.removeItem('gh_token');
-    mostrarToast('🗑 Token eliminado');
-  }}
+function guardarConfig() {{
+  const tok = document.getElementById('input-token').value.trim();
+  const tpl = document.getElementById('input-template').value.trim();
+  if (tok) localStorage.setItem('gh_token', tok);
+  else localStorage.removeItem('gh_token');
+  if (tpl) localStorage.setItem('base_template', tpl);
+  else localStorage.removeItem('base_template');
+  mostrarToast('✅ Configuración guardada');
   cerrarConfig();
 }}
+
+// alias por compatibilidad
+function guardarToken() {{ guardarConfig(); }}
 
 function mostrarToast(msg) {{
   const t = document.getElementById('toast');

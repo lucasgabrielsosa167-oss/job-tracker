@@ -7,7 +7,7 @@ on:
         description: 'ID de la oferta'
         required: true
       email_body:
-        description: 'Cuerpo del email'
+        description: 'Cuerpo del email / carta de presentación'
         required: true
       cv_folder:
         description: 'Carpeta del CV a adjuntar'
@@ -26,45 +26,48 @@ jobs:
   send:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Configurar Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
       - name: Instalar dependencias
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-send.txt
 
-      - name: Enviar CV
+      - name: Instalar navegador Playwright
+        run: python -m playwright install chromium --with-deps
+
+      - name: Enviar CV o completar formulario
         env:
-          JOB_ID: ${{ inputs.job_id }}
-          EMAIL_BODY: ${{ inputs.email_body }}
-          CV_FOLDER: ${{ inputs.cv_folder }}
-          JOB_TITULO: ${{ inputs.job_titulo }}
-          JOB_EMPRESA: ${{ inputs.job_empresa }}
-          EMAIL_DESTINO: ${{ inputs.email_destino }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          JOB_ID:                  ${{ inputs.job_id }}
+          EMAIL_BODY:              ${{ inputs.email_body }}
+          CV_FOLDER:               ${{ inputs.cv_folder }}
+          JOB_TITULO:              ${{ inputs.job_titulo }}
+          JOB_EMPRESA:             ${{ inputs.job_empresa }}
+          EMAIL_DESTINO:           ${{ inputs.email_destino }}
+          GMAIL_APP_PASSWORD:      ${{ secrets.GMAIL_APP_PASSWORD }}
+          COMPUTRABAJO_EMAIL:      ${{ secrets.COMPUTRABAJO_EMAIL }}
+          COMPUTRABAJO_PASSWORD:   ${{ secrets.COMPUTRABAJO_PASSWORD }}
         run: python send_one.py
 
       - name: Actualizar estado en jobs.json
+        env:
+          JOB_ID: ${{ inputs.job_id }}
         run: |
           python - <<'EOF'
-          import json
+          import json, os
           from pathlib import Path
-          import os
-
+          from datetime import datetime
           jobs_file = Path("data/jobs.json")
           if jobs_file.exists():
               jobs = json.loads(jobs_file.read_text(encoding="utf-8"))
               job_id = os.environ.get("JOB_ID", "")
               if job_id in jobs:
                   jobs[job_id]["estado"] = "enviado"
-                  from datetime import datetime
                   jobs[job_id]["fecha_enviado"] = datetime.now().isoformat()
                   jobs_file.write_text(json.dumps(jobs, ensure_ascii=False, indent=2))
-                  print(f"Estado actualizado para {job_id}")
+                  print(f"Estado actualizado: {job_id}")
           EOF
 
       - name: Re-generar dashboard
