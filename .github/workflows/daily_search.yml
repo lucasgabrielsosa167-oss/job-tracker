@@ -23,10 +23,16 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Instalar dependencias
+      - name: Instalar dependencias Python
         run: pip install -r requirements.txt
 
+      - name: Instalar Chromium para Playwright
+        run: python -m playwright install chromium --with-deps
+
       - name: Ejecutar búsqueda de ofertas
+        env:
+          LINKEDIN_EMAIL: ${{ secrets.LINKEDIN_EMAIL }}
+          LINKEDIN_PASSWORD: ${{ secrets.LINKEDIN_PASSWORD }}
         run: python main.py
 
       - name: Commit datos y dashboard
