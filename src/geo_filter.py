@@ -19,24 +19,32 @@ ZONAS_OK = [
     "microcentro", "retiro", "palermo", "belgrano", "nuñez", "nunez",
     "caballito", "flores", "villa crespo", "almagro", "boedo",
     "parque patricios", "parque avellaneda",
-    "caba", "buenos aires", "capital federal", "gba sur", "gba",
+    "caba", "capital federal", "gba sur",
     "zona sur", "conurbano sur", "gran buenos aires",
     "remoto", "home office", "híbrido", "hibrido", "remota",
 ]
 
 # Zonas que están FUERA del radio (para descartar rápido)
 ZONAS_LEJOS = [
+    # Otras provincias
     "rosario", "córdoba", "cordoba", "mendoza", "tucumán", "tucuman",
     "salta", "jujuy", "santiago del estero", "chaco", "formosa",
     "corrientes", "misiones", "entre ríos", "entre rios",
     "santa fe", "neuquén", "neuquen", "río negro", "rio negro",
     "chubut", "santa cruz", "tierra del fuego",
     "san luis", "san juan", "catamarca", "la rioja",
+    # GBA norte / oeste (lejos de Berazategui)
     "zona norte", "gba norte", "pilar", "escobar", "tigre", "campana",
-    "zárate", "zarate", "san pedro", "ramallo",
-    "luján", "lujan", "mercedes", "morón", "moron", "haedo",
-    "ituzaingó", "ituzaingo", "merlo", "general rodríguez",
-    "san miguel", "malvinas argentinas",
+    "zárate", "zarate", "san pedro", "ramallo", "luján", "lujan",
+    "mercedes", "morón", "moron", "haedo", "ituzaingó", "ituzaingo",
+    "merlo", "general rodríguez", "san miguel", "malvinas argentinas",
+    "general sarmiento", "hurlingham", "tres de febrero",
+    # PBA interior (lejos pero con "buenos aires" en la provincia)
+    "mar del plata", "bahía blanca", "bahia blanca", "tandil", "olavarría",
+    "olavarria", "azul", "junín", "junin", "pergamino", "san nicolás",
+    "san nicolas", "zárate", "venado tuerto", "mar del tuyú",
+    "necochea", "miramar", "quequén", "9 de julio", "bragado",
+    "chivilcoy", "lobos", "cañuelas", "las heras", "general paz",
 ]
 
 
@@ -106,4 +114,9 @@ def distancia_km(lugar: str, radio_km: int = 40) -> float:
         dist = haversine(LAT_REF, LON_REF, coords[0], coords[1])
         return dist
 
-    return 20  # asumimos dentro si no podemos determinar
+    # No se pudo geocodificar: si el lugar está vacío o es muy genérico, asumir CABA (~23km)
+    # Si tiene contenido específico desconocido, descartar por las dudas
+    lugar_stripped = lugar.strip()
+    if not lugar_stripped or lugar_stripped.lower() in ("argentina", "buenos aires", "pba"):
+        return 23
+    return 999

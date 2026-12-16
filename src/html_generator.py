@@ -60,15 +60,14 @@ def _card(job: dict) -> str:
 
     km_text = "🏠 Remoto" if km == 0 else f"📍 {lugar} · {km:.0f} km"
 
-    # Badge de estado
-    estado_badges = {
-        "nuevo": '<span class="estado-badge estado-nuevo">Nuevo</span>',
-        "revisado": '<span class="estado-badge estado-revisado">Revisado</span>',
-        "aplicado": '<span class="estado-badge estado-aplicado">Aplicado</span>',
-        "entrevista": '<span class="estado-badge estado-entrevista">Entrevista 🎯</span>',
-        "rechazado": '<span class="estado-badge estado-rechazado">Descartado</span>',
-    }
-    estado_badge = estado_badges.get(estado, "")
+    # Selector de estado (editable desde la UI)
+    estado_badge = f'''<select class="estado-select" data-id="{job_id}" onchange="cambiarEstado(this)" title="Cambiar estado">
+      <option value="nuevo"      {"selected" if estado == "nuevo" else ""}>🔵 Nuevo</option>
+      <option value="revisado"   {"selected" if estado == "revisado" else ""}>⚪ Revisado</option>
+      <option value="aplicado"   {"selected" if estado == "aplicado" else ""}>✅ Aplicado</option>
+      <option value="entrevista" {"selected" if estado == "entrevista" else ""}>🎯 Entrevista</option>
+      <option value="rechazado"  {"selected" if estado == "rechazado" else ""}>❌ Descartado</option>
+    </select>'''
 
     # Botón de contacto
     if email:
@@ -210,12 +209,16 @@ def generar_dashboard(jobs: dict):
     .plat-indeed {{ border-color: #2557a7; color: #2557a7; }}
     .plat-linkedin-post {{ border-color: #0a66c2; color: #0a66c2; font-style: italic; }}
 
-    .estado-badge {{ font-size: 0.65rem; padding: 2px 8px; border-radius: 20px; margin-left: auto; }}
-    .estado-nuevo {{ background: rgba(59,130,246,0.15); color: var(--accent); }}
-    .estado-revisado {{ background: rgba(148,163,184,0.15); color: var(--muted); }}
-    .estado-aplicado {{ background: rgba(34,197,94,0.15); color: var(--green); }}
-    .estado-entrevista {{ background: rgba(245,158,11,0.15); color: var(--yellow); }}
-    .estado-rechazado {{ background: rgba(239,68,68,0.15); color: var(--red); }}
+    .estado-select {{
+      font-size: 0.65rem; padding: 2px 6px; border-radius: 20px; margin-left: auto;
+      background: var(--surface2); border: 1px solid var(--border); color: var(--muted);
+      cursor: pointer; outline: none; font-family: inherit;
+    }}
+    .estado-select[data-estado="nuevo"]      {{ border-color: var(--accent); color: var(--accent); background: rgba(59,130,246,0.1); }}
+    .estado-select[data-estado="revisado"]   {{ border-color: var(--border); color: var(--muted); }}
+    .estado-select[data-estado="aplicado"]   {{ border-color: var(--green); color: var(--green); background: rgba(34,197,94,0.1); }}
+    .estado-select[data-estado="entrevista"] {{ border-color: var(--yellow); color: var(--yellow); background: rgba(245,158,11,0.1); }}
+    .estado-select[data-estado="rechazado"]  {{ border-color: var(--red); color: var(--red); background: rgba(239,68,68,0.1); }}
 
     .card-titulo {{ font-size: 0.95rem; font-weight: 600; line-height: 1.3; }}
     .card-titulo a:hover {{ color: var(--accent); }}
@@ -344,6 +347,13 @@ def generar_dashboard(jobs: dict):
     <button class="filter-btn" data-area="Energía" onclick="setArea(this)">Energía</button>
     <button class="filter-btn" data-area="General" onclick="setArea(this)">General</button>
   </div>
+  <div class="area-filters">
+    <button class="filter-btn active" data-estado="todos" onclick="setEstado(this)">Todos los estados</button>
+    <button class="filter-btn" data-estado="nuevo" onclick="setEstado(this)">🔵 Nuevos</button>
+    <button class="filter-btn" data-estado="aplicado" onclick="setEstado(this)">✅ Aplicados</button>
+    <button class="filter-btn" data-estado="entrevista" onclick="setEstado(this)">🎯 Entrevistas</button>
+    <button class="filter-btn" data-estado="rechazado" onclick="setEstado(this)">❌ Descartados</button>
+  </div>
   <span class="count-badge" id="count-badge">{total} ofertas</span>
 </div>
 
@@ -395,7 +405,47 @@ def generar_dashboard(jobs: dict):
 <script>
 const CONTACT = {contact_json};
 let currentArea = "Todas";
+let currentEstado = "todos";
 let currentJob = null;
+
+/* ── Estado persistente en localStorage ── */
+const LS_KEY = "jt_estados";
+function loadEstados() {{
+  try {{ return JSON.parse(localStorage.getItem(LS_KEY) || "{{}}"); }} catch {{ return {{}}; }}
+}}
+function saveEstado(id, val) {{
+  const all = loadEstados();
+  all[id] = val;
+  localStorage.setItem(LS_KEY, JSON.stringify(all));
+}}
+
+/* Al cargar la página, restaurar estados guardados */
+document.addEventListener("DOMContentLoaded", () => {{
+  const saved = loadEstados();
+  document.querySelectorAll(".card").forEach(c => {{
+    const id = c.dataset.id;
+    const sel = c.querySelector(".estado-select");
+    if (id && saved[id] && sel) {{
+      sel.value = saved[id];
+      sel.dataset.estado = saved[id];
+      c.dataset.estado = saved[id];
+    }} else if (sel) {{
+      sel.dataset.estado = sel.value;
+    }}
+  }});
+  filtrar();
+}});
+
+function cambiarEstado(sel) {{
+  const id = sel.dataset.id;
+  const val = sel.value;
+  sel.dataset.estado = val;
+  const card = sel.closest(".card");
+  if (card) card.dataset.estado = val;
+  saveEstado(id, val);
+  filtrar();
+  mostrarToast("Estado guardado");
+}}
 
 /* ── Filtros y orden ── */
 function filtrar() {{
@@ -405,9 +455,11 @@ function filtrar() {{
   cards.forEach(c => {{
     const text = c.textContent.toLowerCase();
     const area = c.dataset.area;
+    const estado = c.dataset.estado || "nuevo";
     const areaOk = currentArea === "Todas" || area === currentArea;
+    const estadoOk = currentEstado === "todos" || estado === currentEstado;
     const textOk = !q || text.includes(q);
-    if (areaOk && textOk) {{ c.classList.remove("hidden"); visible++; }}
+    if (areaOk && estadoOk && textOk) {{ c.classList.remove("hidden"); visible++; }}
     else {{ c.classList.add("hidden"); }}
   }});
   document.getElementById("count-badge").textContent = visible + " ofertas";
@@ -415,9 +467,16 @@ function filtrar() {{
 }}
 
 function setArea(btn) {{
-  document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll("[data-area].filter-btn").forEach(b => b.classList.remove("active"));
   btn.classList.add("active");
   currentArea = btn.dataset.area;
+  filtrar();
+}}
+
+function setEstado(btn) {{
+  document.querySelectorAll("[data-estado].filter-btn").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  currentEstado = btn.dataset.estado;
   filtrar();
 }}
 
@@ -479,17 +538,18 @@ function abrirGmail() {{
 /* ── Helpers ── */
 function copiar(id) {{
   const el = document.getElementById(id);
-  navigator.clipboard.writeText(el.textContent).then(() => mostrarToast());
+  navigator.clipboard.writeText(el.textContent).then(() => mostrarToast("Copiado"));
 }}
 
 function copiarMensaje() {{
   const el = document.getElementById("modal-mensaje-val");
   if (!el) return;
-  navigator.clipboard.writeText(el.value).then(() => mostrarToast());
+  navigator.clipboard.writeText(el.value).then(() => mostrarToast("Mensaje copiado"));
 }}
 
-function mostrarToast() {{
+function mostrarToast(msg) {{
   const t = document.getElementById("toast");
+  t.textContent = "✅ " + (msg || "Copiado");
   t.classList.add("show");
   setTimeout(() => t.classList.remove("show"), 1800);
 }}
